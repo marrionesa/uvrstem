@@ -11,7 +11,7 @@
 [![Rust](https://img.shields.io/badge/engine-Rust-9b87f5.svg)](https://www.rust-lang.org/)
 [![Desktop: Tauri](https://img.shields.io/badge/desktop-Tauri-16cbd6.svg)](https://tauri.app/)
 
-[Features](#features) · [Screenshots](#screenshots) · [Get started](#get-started) · [Models](#models) · [Development](#development) · [Roadmap and scope](#roadmap-and-scope)
+[Features](#features) · [Screenshots](#screenshots) · [Get started](#get-started) · [Models](#models) · [Development](#development) · [Roadmap](docs/ROADMAP.md) · [Roadmap and scope](#roadmap-and-scope)
 
 </div>
 
@@ -53,7 +53,7 @@ The project is under active development. The capabilities below describe what is
 
 ### Download
 
-Visit [GitHub Releases](https://github.com/marrionesa/uvrstem/releases) for available desktop builds. Release assets are published as drafts for maintainer review, so a release may not be available yet.
+Visit [GitHub Releases](https://github.com/marrionesa/uvrstem/releases) for available public desktop builds. Linux and Windows are currently supported release targets; macOS builds are planned for a later release.
 
 ### Run from source
 
@@ -120,11 +120,12 @@ npm run build --prefix frontend
 git diff --check
 ```
 
-GitHub Actions runs CI on pushes and pull requests. Release builds target Linux, Windows, and macOS. Publishing the Rust libraries to crates.io is a separate, manual workflow. See [Contributing](CONTRIBUTING.md) and [Development notes](docs/DEVELOPMENT.md).
+GitHub Actions runs CI on pushes and pull requests. Desktop releases currently target Linux and Windows; macOS builds are planned for a later release. Publishing the Rust libraries to crates.io is a separate, manual workflow. See [Contributing](CONTRIBUTING.md), [Development notes](docs/DEVELOPMENT.md), and the [roadmap](docs/ROADMAP.md).
 
 ## Documentation
 
 - [Build instructions](docs/BUILDING.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Model catalog and compatibility](docs/MODELS.md)
 - [Development notes and known limits](docs/DEVELOPMENT.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)

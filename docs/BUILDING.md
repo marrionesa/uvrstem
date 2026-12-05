@@ -42,7 +42,7 @@ cargo test --workspace
 
 The ONNX integration checks require the optional local model asset `models/downloaded/UVR-MDX-NET-Voc_FT.onnx`; without it, those checks exit early. See [Development](DEVELOPMENT.md) for what the test suite covers.
 
-The Tauri config lists Linux deb/AppImage, Windows NSIS, and macOS DMG bundle targets. Create a local bundle with:
+The Tauri config lists Linux deb/AppImage, Windows NSIS, and macOS DMG bundle targets. The current desktop release workflow builds Linux and Windows; macOS is planned for a later release. Create a local bundle with:
 
 ```sh
 cargo tauri build
@@ -52,8 +52,6 @@ Build and installation of bundles must be validated on the target platform befor
 
 ## GitHub CI and release builds
 
-`.github/workflows/ci-release.yml` runs formatting, Rust checks/tests, and a frontend build on pushes and pull requests. To build native release bundles for Linux, Windows, macOS Intel, and Apple Silicon, run **CI and desktop releases** manually from a version tag such as `v0.1.0`; when dispatching from a branch, enter the existing version tag in `release_tag`. It creates or updates a draft GitHub release containing the bundles. The tag must match the versions in `src-tauri/tauri.conf.json`, the root Cargo workspace, and `frontend/package.json`.
+`.github/workflows/ci-release.yml` runs formatting, Rust checks/tests, and a frontend build on pushes and pull requests. To build native release bundles for Linux and Windows, run **CI and desktop releases** manually from a version tag such as `v0.1.1`; when dispatching from a branch, enter the existing version tag in `release_tag`. The workflow creates or updates a public GitHub release containing the bundles. macOS builds are planned for a later release. The tag must match the versions in `src-tauri/tauri.conf.json`, the root Cargo workspace, and `frontend/package.json`.
 
 Linux CI and release bundles use Ubuntu 24.04 because the prebuilt ONNX Runtime archive needs a newer C++ runtime than Ubuntu 22.04 provides. This may limit compatibility with older Linux distributions.
-
-macOS bundles are built unsigned (`--no-sign`) and are not notarized, so Gatekeeper may require users to approve the app manually. An Apple Developer identity is not needed to run the workflow.
