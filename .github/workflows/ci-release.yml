@@ -19,7 +19,7 @@ concurrency:
 jobs:
   checks:
     name: Rust and frontend checks
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -95,7 +95,7 @@ jobs:
         run: npm run build --prefix frontend
 
   release:
-    name: Build ${{ matrix.name }}
+    name: Desktop release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: checks
     permissions:
@@ -105,7 +105,7 @@ jobs:
       matrix:
         include:
           - name: Linux x64
-            platform: ubuntu-22.04
+            platform: ubuntu-24.04
             rust-target: ""
             args: --bundles deb,appimage
           - name: Windows x64
@@ -115,14 +115,12 @@ jobs:
           - name: macOS Apple Silicon
             platform: macos-latest
             rust-target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles dmg
+            args: --target aarch64-apple-darwin --bundles dmg --no-sign
           - name: macOS Intel
             platform: macos-latest
             rust-target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles dmg
+            args: --target x86_64-apple-darwin --bundles dmg --no-sign
     runs-on: ${{ matrix.platform }}
-    env:
-      APPLE_SIGNING_IDENTITY: ${{ startsWith(matrix.platform, 'macos-') && '-' || '' }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -171,7 +169,6 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
         with:
           projectPath: src-tauri
           tagName: ${{ github.ref_name }}
@@ -179,7 +176,7 @@ jobs:
           releaseBody: |
             UVR Stem desktop release ${{ github.ref_name }}.
 
-            Review the platform bundles below. macOS builds use ad-hoc signing and are not notarized.
+            Review the platform bundles below. macOS builds are unsigned and not notarized; Gatekeeper may require users to allow them manually.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

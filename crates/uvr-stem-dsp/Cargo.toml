@@ -9,8 +9,5 @@ description = "STFT, ISTFT, and window functions for UVR Stem"
 
 [dependencies]
 uvr-stem-core.workspace = true
-realfft.workspace = true
 rustfft.workspace = true
-ndarray.workspace = true
 thiserror.workspace = true
-tracing.workspace = true

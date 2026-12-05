@@ -9,8 +9,8 @@ permissions:
 
 jobs:
   crates:
-    name: Verify and publish Rust crates (Manual)
-    runs-on: ubuntu-22.04
+    name: Verify and publish Rust crates
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out selected ref
         uses: actions/checkout@v7

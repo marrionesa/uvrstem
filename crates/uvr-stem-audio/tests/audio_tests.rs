@@ -59,7 +59,7 @@ fn test_wav_roundtrip_16bit() {
     assert_eq!(samples.len(), a.num_frames() * 2);
     // Peak sanity: signal was 0.5 amplitude → ~16384
     let peak = samples.iter().map(|s| s.abs()).max().unwrap();
-    assert!(peak > 10000 && peak <= 32767);
+    assert!(peak > 10000);
 }
 
 #[test]

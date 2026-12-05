@@ -54,4 +54,6 @@ Build and installation of bundles must be validated on the target platform befor
 
 `.github/workflows/ci-release.yml` runs formatting, Rust checks/tests, and a frontend build on pushes and pull requests. Pushing a tag such as `v0.1.0` runs native release builds for Linux, Windows, macOS Intel, and Apple Silicon, then creates a draft GitHub release containing the bundles. The tag must match the versions in `src-tauri/tauri.conf.json`, the root Cargo workspace, and `frontend/package.json`.
 
-macOS bundles use an ad-hoc signature and are not notarized. macOS may require users to approve the app in Privacy & Security. Signing with an Apple Developer identity and notarization can be configured later with repository secrets.
+Linux CI and release bundles use Ubuntu 24.04 because the prebuilt ONNX Runtime archive needs a newer C++ runtime than Ubuntu 22.04 provides. This may limit compatibility with older Linux distributions.
+
+macOS bundles are built unsigned (`--no-sign`) and are not notarized, so Gatekeeper may require users to approve the app manually. An Apple Developer identity is not needed to run the workflow.

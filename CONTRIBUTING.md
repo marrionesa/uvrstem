@@ -43,4 +43,4 @@ Configure the repository secret `CARGO_REGISTRY_TOKEN` with a crates.io API toke
 
 ## Releases and repository operations
 
-GitHub Actions runs CI for pushes and pull requests. Pushing a matching `v*` tag builds Linux, Windows, and macOS bundles and creates a draft GitHub release for maintainer review. Keep the tag, `src-tauri/tauri.conf.json`, root workspace version, and frontend package version aligned. The macOS builds use ad-hoc signing and are not notarized. Review [Third-party notices](docs/THIRD_PARTY_NOTICES.md) and model publisher terms before publishing a release.
+GitHub Actions runs CI for pushes and pull requests. Pushing a matching `v*` tag builds Linux, Windows, and macOS bundles and creates a draft GitHub release for maintainer review. Keep the tag, `src-tauri/tauri.conf.json`, root workspace version, and frontend package version aligned. The macOS builds are unsigned and not notarized; users may need to approve them manually in Gatekeeper. Review [Third-party notices](docs/THIRD_PARTY_NOTICES.md) and model publisher terms before publishing a release.

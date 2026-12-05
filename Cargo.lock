@@ -5259,13 +5259,11 @@ dependencies = [
  "flacenc",
  "hound",
  "mp3lame-encoder",
- "ndarray",
  "rubato",
  "serde",
  "symphonia",
  "tempfile",
  "thiserror 2.0.21",
- "tracing",
  "uvr-stem-core",
 ]
 
@@ -5304,11 +5302,8 @@ dependencies = [
 name = "uvr-stem-dsp"
 version = "0.1.0"
 dependencies = [
- "ndarray",
- "realfft",
  "rustfft",
  "thiserror 2.0.21",
- "tracing",
  "uvr-stem-core",
 ]
 
@@ -5339,7 +5334,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "tracing",
  "ureq 2.12.1",
  "uvr-stem-core",
 ]
