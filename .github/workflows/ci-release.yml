@@ -115,14 +115,6 @@ jobs:
             platform: windows-latest
             rust-target: ""
             args: --bundles nsis
-          - name: macOS Apple Silicon
-            platform: macos-latest
-            rust-target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin --bundles dmg --no-sign
-          - name: macOS Intel
-            platform: macos-latest
-            rust-target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin --bundles dmg --no-sign
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Check out source
@@ -178,8 +170,7 @@ jobs:
           releaseName: UVR Stem ${{ inputs.release_tag || github.ref_name }}
           releaseBody: |
             UVR Stem desktop release ${{ inputs.release_tag || github.ref_name }}.
-
-            Review the platform bundles below. macOS builds are unsigned and not notarized; Gatekeeper may require users to allow them manually.
+            Available desktop bundles: Linux and Windows.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
