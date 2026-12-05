@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { pickDirectory } from "../services/tauri";
+import { useI18n } from "../i18n";
 
 /**
  * Audio Tools — batch operations currently limited to what the native engine
@@ -10,42 +11,43 @@ import { pickDirectory } from "../services/tauri";
 export default function AudioTools() {
   const [outDir, setOutDir] = useState("");
   const models = useAppStore((s) => s.models);
+  const { t } = useI18n();
 
   async function chooseDir() {
-    const p = await pickDirectory("Choose output directory");
+    const p = await pickDirectory(t("chooseOutput"));
     if (p) setOutDir(p);
   }
 
   return (
     <div className="max-w-5xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold">Audio Tools</h1>
+        <h1 className="text-2xl font-semibold">{t("audioTools")}</h1>
         <p className="text-slate-400 text-sm mt-1">
-          Only implemented tools are shown; no decorative controls.
+          {t("audioToolsIntro")}
         </p>
       </header>
 
       <div className="card">
-        <div className="label">Available now</div>
+        <div className="label">{t("availableNow")}</div>
         <ul className="text-sm text-slate-300 space-y-1 list-disc list-inside">
-          <li>Format export pipeline (WAV 16/24/32-bit, FLAC 16-bit, MP3 up to 320 kbps) — used by every separation job</li>
-          <li>High-quality resampling (Rubato sinc) to any target sample rate</li>
-          <li>Stereo/mono downmix & channel conversion (Symphonia decode)</li>
+          <li>{t("exportPipeline")}</li>
+          <li>{t("resampling")}</li>
+          <li>{t("downmix")}</li>
         </ul>
-        <div className="label mt-4">Planned (not yet implemented — honest status)</div>
+        <div className="label mt-4">{t("planned")}</div>
         <ul className="text-sm text-slate-500 space-y-1 list-disc list-inside">
-          <li>Standalone batch format conversion UI</li>
-          <li>Pitch shifting (native implementation pending)</li>
-          <li>Time stretching, track combination, audio matching, alignment</li>
+          <li>{t("batchConvert")}</li>
+          <li>{t("pitchShift")}</li>
+          <li>{t("timeStretch")}</li>
         </ul>
       </div>
 
       <div className="card">
-        <div className="label">Model catalog context</div>
+        <div className="label">{t("catalogContext")}</div>
         <div className="text-sm text-slate-400">
-          {models.length} imported · {models.filter((m) => m.status === "ready").length} ready ·{" "}
+          {models.length} {t("imported")} · {models.filter((m) => m.status === "ready").length} {t("ready")} ·{" "}
           <button className="text-accent-teal underline" onClick={chooseDir}>
-            {outDir || "choose default output dir"}
+            {outDir || t("chooseOutputDir")}
           </button>
         </div>
       </div>

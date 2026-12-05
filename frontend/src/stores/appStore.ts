@@ -10,7 +10,14 @@ export interface QueueItem {
   outputs: { stem: string; path: string }[];
 }
 
+export type AppLanguage = "es" | "en";
+
+const storedLanguage = localStorage.getItem("uvr-stem-language");
+const initialLanguage: AppLanguage = storedLanguage === "en" ? "en" : "es";
+
 interface AppState {
+  language: AppLanguage;
+  setLanguage: (language: AppLanguage) => void;
   // Navigation
   section:
     | "overview"
@@ -42,6 +49,11 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
+  language: initialLanguage,
+  setLanguage: (language) => {
+    localStorage.setItem("uvr-stem-language", language);
+    set({ language });
+  },
   section: "overview",
   setSection: (section) => set({ section }),
 

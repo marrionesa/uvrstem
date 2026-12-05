@@ -1,19 +1,21 @@
 import { useAppStore } from "../stores/appStore";
+import { useI18n } from "../i18n";
 
-const ITEMS: { id: typeof useAppStore extends never ? never : string; label: string; icon: string }[] = [
-  { id: "overview", label: "Overview", icon: "⌂" },
-  { id: "separation", label: "Separation", icon: "◈" },
-  { id: "models", label: "Models", icon: "⛁" },
-  { id: "queue", label: "Queue", icon: "≡" },
-  { id: "tools", label: "Audio Tools", icon: "∿" },
-  { id: "hardware", label: "Hardware", icon: "⚙" },
-  { id: "settings", label: "Settings", icon: "⋮" },
-];
+const ITEMS = [
+  { id: "overview", key: "overview", icon: "⌂" },
+  { id: "separation", key: "separation", icon: "◈" },
+  { id: "models", key: "models", icon: "⛁" },
+  { id: "queue", key: "queue", icon: "≡" },
+  { id: "tools", key: "tools", icon: "∿" },
+  { id: "hardware", key: "hardware", icon: "⚙" },
+  { id: "settings", key: "settingsNav", icon: "⋮" },
+] as const;
 
 export default function Sidebar() {
   const section = useAppStore((s) => s.section);
   const setSection = useAppStore((s) => s.setSection);
   const jobs = useAppStore((s) => s.jobs);
+  const { t } = useI18n();
   const running = Object.values(jobs).filter((j) => j.status === "running").length;
 
   return (
@@ -36,7 +38,7 @@ export default function Sidebar() {
             }`}
           >
             <span className="w-5 text-center opacity-80">{item.icon}</span>
-            {item.label}
+            {t(item.key)}
             {item.id === "queue" && running > 0 && (
               <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-accent-teal/20 text-accent-teal">
                 {running}
