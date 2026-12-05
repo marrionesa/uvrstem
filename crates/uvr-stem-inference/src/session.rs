@@ -38,21 +38,33 @@ unsafe impl Sync for InferenceSession {}
 impl InferenceSession {
     pub fn load(path: &Path) -> Result<Self> {
         let env = environment()?;
-        let mut builder = Session::builder(env)
-            .map_err(|e| Error::Inference(format!("session builder: {e}")))?;
+        let mut builder =
+            Session::builder(env).map_err(|e| Error::Inference(format!("session builder: {e}")))?;
         builder = builder
             .with_optimization_level(GraphOptimizationLevel::All)
             .map_err(|e| Error::Inference(format!("opt level: {e}")))?;
         builder = builder
-            .with_intra_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
+            .with_intra_threads(
+                std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(4),
+            )
             .map_err(|e| Error::Inference(format!("threads: {e}")))?;
 
         let session = builder
             .commit_from_file(path)
             .map_err(|e| Error::Inference(format!("load {}: {e}", path.display())))?;
 
-        let input_names: Vec<String> = session.inputs().iter().map(|i| i.name().to_string()).collect();
-        let output_names: Vec<String> = session.outputs().iter().map(|o| o.name().to_string()).collect();
+        let input_names: Vec<String> = session
+            .inputs()
+            .iter()
+            .map(|i| i.name().to_string())
+            .collect();
+        let output_names: Vec<String> = session
+            .outputs()
+            .iter()
+            .map(|o| o.name().to_string())
+            .collect();
 
         Ok(Self {
             session,
@@ -75,8 +87,8 @@ impl InferenceSession {
                 self.input_names
             )));
         }
-        let value = Value::from_array(data)
-            .map_err(|e| Error::Inference(format!("tensor alloc: {e}")))?;
+        let value =
+            Value::from_array(data).map_err(|e| Error::Inference(format!("tensor alloc: {e}")))?;
         let outputs = self
             .session
             .run(vec![(input_name.to_string(), value)])
@@ -112,7 +124,11 @@ impl SessionManager {
     }
 
     /// Load (or return already-loaded) session for a model id.
-    pub fn get_or_load(&self, model_id: &str, path: &Path) -> Result<std::sync::Arc<Mutex<InferenceSession>>> {
+    pub fn get_or_load(
+        &self,
+        model_id: &str,
+        path: &Path,
+    ) -> Result<std::sync::Arc<Mutex<InferenceSession>>> {
         let mut guard = self.sessions.lock().unwrap();
         if let Some(s) = guard.get(model_id) {
             return Ok(s.clone());

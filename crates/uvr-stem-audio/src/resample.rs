@@ -41,7 +41,8 @@ pub fn resample_stereo(audio: &DecodedAudio, target_rate: u32) -> Result<Decoded
     let mut out: Vec<Vec<f32>> = vec![Vec::new(); channels];
     let mut pos = 0usize;
     while pos < padded_len {
-        let chunk_view: Vec<Vec<f32>> = input.iter().map(|c| c[pos..pos + chunk].to_vec()).collect();
+        let chunk_view: Vec<Vec<f32>> =
+            input.iter().map(|c| c[pos..pos + chunk].to_vec()).collect();
         let processed = resampler
             .process(&chunk_view, None)
             .map_err(|e| Error::Dsp(format!("resample: {e}")))?;
@@ -51,8 +52,8 @@ pub fn resample_stereo(audio: &DecodedAudio, target_rate: u32) -> Result<Decoded
         pos += chunk;
     }
     // Trim/pad to the mathematically expected output length.
-    let expected =
-        ((frames as u64) * (target_rate as u64) + (audio.sample_rate as u64) - 1) / (audio.sample_rate as u64);
+    let expected = ((frames as u64) * (target_rate as u64) + (audio.sample_rate as u64) - 1)
+        / (audio.sample_rate as u64);
     let expected = expected as usize;
     for ch in out.iter_mut() {
         ch.resize(expected, 0.0);
@@ -78,7 +79,10 @@ mod tests {
                 .map(|c| {
                     (0..n)
                         .map(|i| {
-                            (2.0 * std::f32::consts::PI * freq * i as f32 / sr as f32 + c as f32 * 0.1).sin() * 0.5
+                            (2.0 * std::f32::consts::PI * freq * i as f32 / sr as f32
+                                + c as f32 * 0.1)
+                                .sin()
+                                * 0.5
                         })
                         .collect()
                 })
@@ -104,7 +108,10 @@ mod tests {
         // 440 Hz stays 440 Hz: count positive-going zero crossings over first 0.5 s
         let ch = &b.channels[0];
         let half = ch.len() / 2;
-        let crossings = ch[..half].windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        let crossings = ch[..half]
+            .windows(2)
+            .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
+            .count();
         assert!((crossings as i32 - 220).abs() <= 4, "crossings={crossings}");
     }
 }

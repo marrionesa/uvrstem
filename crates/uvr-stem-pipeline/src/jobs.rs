@@ -6,20 +6,35 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use ndarray::Array2;
 use uvr_stem_audio::{decode_file, encode_file, ExportFormat, WavBitDepth};
 use uvr_stem_core::{Error, Result};
-use ndarray::Array2;
 
 use crate::mdx::{MdxParams, MdxSeparator};
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum JobEvent {
-    Started { job_id: u64 },
-    Progress { job_id: u64, stage: String, fraction: f32 },
-    StemDone { job_id: u64, stem: String, path: String },
-    Completed { job_id: u64 },
-    Failed { job_id: u64, error: String },
+    Started {
+        job_id: u64,
+    },
+    Progress {
+        job_id: u64,
+        stage: String,
+        fraction: f32,
+    },
+    StemDone {
+        job_id: u64,
+        stem: String,
+        path: String,
+    },
+    Completed {
+        job_id: u64,
+    },
+    Failed {
+        job_id: u64,
+        error: String,
+    },
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -85,7 +100,14 @@ impl JobQueue {
         thread::spawn(move || {
             *h.status.lock().unwrap() = JobStatus::Running;
             let _ = event_tx.send(JobEvent::Started { job_id: id });
-            let result = run_job(&request, &session_factory, &params_provider, id, &h.cancel, &event_tx);
+            let result = run_job(
+                &request,
+                &session_factory,
+                &params_provider,
+                id,
+                &h.cancel,
+                &event_tx,
+            );
             match result {
                 Ok(()) => {
                     *h.status.lock().unwrap() = JobStatus::Completed;
@@ -158,7 +180,10 @@ fn run_job(
     check_cancel(cancel)?;
     let input = PathBuf::from(&request.input_path);
     if !input.exists() {
-        return Err(Error::Other(format!("input not found: {}", input.display())));
+        return Err(Error::Other(format!(
+            "input not found: {}",
+            input.display()
+        )));
     }
     let _ = event_tx.send(JobEvent::Progress {
         job_id,
@@ -202,21 +227,17 @@ fn run_job(
             check_cancel(cancel)?;
             wrapper.run(spec)
         };
-        sep.demix(
-            &mix,
-            &mut predict,
-            &mut |p| {
-                let f = 0.10 + 0.75 * p;
-                if (f - frac).abs() > 0.02 {
-                    frac = f;
-                    let _ = event_tx.send(JobEvent::Progress {
-                        job_id,
-                        stage: "inference".into(),
-                        fraction: f,
-                    });
-                }
-            },
-        )?
+        sep.demix(&mix, &mut predict, &mut |p| {
+            let f = 0.10 + 0.75 * p;
+            if (f - frac).abs() > 0.02 {
+                frac = f;
+                let _ = event_tx.send(JobEvent::Progress {
+                    job_id,
+                    stage: "inference".into(),
+                    fraction: f,
+                });
+            }
+        })?
     };
 
     // 5. Export primary + secondary (mix - source) stems
@@ -253,7 +274,10 @@ fn run_job(
         let wav_path = out_dir.join(format!("{base}_({stem_name}).wav"));
         let audio = uvr_stem_audio::decode::DecodedAudio {
             sample_rate: 44100,
-            channels: vec![data[0..data.len() / 2].to_vec(), data[data.len() / 2..].to_vec()],
+            channels: vec![
+                data[0..data.len() / 2].to_vec(),
+                data[data.len() / 2..].to_vec(),
+            ],
         };
         // Write the working WAV before encoding the selected export format.
         encode_file(&audio, &wav_path, ExportFormat::Wav, WavBitDepth::F32, 320)?;
@@ -271,7 +295,13 @@ fn run_job(
                     ExportFormat::Mp3 => out_dir.join(format!("{base}_({stem_name}).mp3")),
                     ExportFormat::Wav => unreachable!(),
                 };
-                encode_file(&audio, &final_path, other, WavBitDepth::F32, request.mp3_bitrate)?;
+                encode_file(
+                    &audio,
+                    &final_path,
+                    other,
+                    WavBitDepth::F32,
+                    request.mp3_bitrate,
+                )?;
                 std::fs::remove_file(&wav_path).ok();
                 let _ = event_tx.send(JobEvent::StemDone {
                     job_id,

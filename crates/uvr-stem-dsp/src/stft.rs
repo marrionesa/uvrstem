@@ -115,7 +115,8 @@ pub fn stft(input: &[f32], config: &StftConfig) -> Result<Spectrogram> {
 
     let mut spectrum: Spectrogram = Vec::with_capacity(n_frames);
     let mut buf: Vec<Complex<f32>> = vec![Complex::zero(); n_fft];
-    let mut scratch: Vec<rustfft::num_complex::Complex<f32>> = vec![rustfft::num_complex::Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
+    let mut scratch: Vec<rustfft::num_complex::Complex<f32>> =
+        vec![rustfft::num_complex::Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
 
     for f in 0..n_frames {
         let start = f * hop;
@@ -131,7 +132,11 @@ pub fn stft(input: &[f32], config: &StftConfig) -> Result<Spectrogram> {
 
 /// Inverse STFT with WOLA normalization (torch.istft / librosa.istft equivalent).
 /// `expected_len` is the target output length; if `None`, full reconstruction length is used.
-pub fn istft(spec: &Spectrogram, config: &StftConfig, expected_len: Option<usize>) -> Result<Vec<f32>> {
+pub fn istft(
+    spec: &Spectrogram,
+    config: &StftConfig,
+    expected_len: Option<usize>,
+) -> Result<Vec<f32>> {
     let n_fft = config.n_fft;
     let hop = config.hop_length;
     if n_fft == 0 || hop == 0 {
@@ -154,7 +159,8 @@ pub fn istft(spec: &Spectrogram, config: &StftConfig, expected_len: Option<usize
     // Reconstruct full complex spectrum by conjugate symmetry.
     let mut planner = rustfft::FftPlanner::<f32>::new();
     let ifft = planner.plan_fft_inverse(n_fft);
-    let mut scratch: Vec<rustfft::num_complex::Complex<f32>> = vec![rustfft::num_complex::Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
+    let mut scratch: Vec<rustfft::num_complex::Complex<f32>> =
+        vec![rustfft::num_complex::Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
 
     let out_len = n_fft + (n_frames - 1) * hop;
     let mut accum = vec![0.0f32; out_len];
@@ -266,7 +272,11 @@ mod tests {
             }
         }
         let expected_bin = 440.0 / 44100.0 * 2048.0;
-        assert!((best.0 as f32 - expected_bin).abs() <= 1.5, "bin={}", best.0);
+        assert!(
+            (best.0 as f32 - expected_bin).abs() <= 1.5,
+            "bin={}",
+            best.0
+        );
     }
 
     #[test]

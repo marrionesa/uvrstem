@@ -1,7 +1,7 @@
 //! MDX-Net separation pipeline with centered STFT, ONNX inference, and overlap-add.
 //! Spectrogram planes are packed as [c0_re, c0_im, c1_re, c1_im].
 
-use ndarray::{Array2, Array3, Array4, s};
+use ndarray::{s, Array2, Array3, Array4};
 use rustfft::num_complex::Complex;
 use rustfft::FftPlanner;
 use uvr_stem_core::{Error, Result};
@@ -40,7 +40,8 @@ impl MdxStft {
 
         let mut planner = FftPlanner::<f32>::new();
         let fft = planner.plan_fft_forward(self.n_fft);
-        let mut scratch: Vec<Complex<f32>> = vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
+        let mut scratch: Vec<Complex<f32>> =
+            vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
         let mut buf: Vec<Complex<f32>> = vec![Complex::new(0.0, 0.0); self.n_fft];
 
         let mut out = Array3::<f32>::zeros((4, self.dim_f, frames));
@@ -84,7 +85,8 @@ impl MdxStft {
 
         let mut planner = FftPlanner::<f32>::new();
         let ifft = planner.plan_fft_inverse(self.n_fft);
-        let mut scratch: Vec<Complex<f32>> = vec![Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
+        let mut scratch: Vec<Complex<f32>> =
+            vec![Complex::new(0.0f32, 0.0f32); ifft.get_inplace_scratch_len()];
 
         let out_len = self.n_fft + (frames - 1) * self.hop_length;
         let trim = self.n_fft / 2;
@@ -136,8 +138,8 @@ impl MdxStft {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct MdxParams {
     pub dim_f: usize,
-    pub dim_t: usize,   // 2^mdx_dim_t_set
-    pub n_fft: usize,   // mdx_n_fft_scale_set
+    pub dim_t: usize, // 2^mdx_dim_t_set
+    pub n_fft: usize, // mdx_n_fft_scale_set
     pub compensate: f32,
     pub primary_stem: String,
 }
@@ -188,7 +190,11 @@ impl MdxSeparator {
 
         // mixture = concat(zeros[2, trim], mix, zeros[2, pad]) with pad making length multiple of gen_size
         let remainder = t % gen_size;
-        let pad = if remainder == 0 { gen_size } else { gen_size - remainder };
+        let pad = if remainder == 0 {
+            gen_size
+        } else {
+            gen_size - remainder
+        };
         let mixture_len = trim + t + pad;
 
         let stft = MdxStft::new(n_fft, hop, self.params.dim_f);
@@ -240,7 +246,9 @@ impl MdxSeparator {
                 spek.into_iter().collect::<Vec<f32>>(),
             )
             .map_err(|e| Error::dsp(format!("shape: {e}")))?;
-            spek4.slice_mut(s![0, .., 0..3.min(self.params.dim_f), ..]).fill(0.0);
+            spek4
+                .slice_mut(s![0, .., 0..3.min(self.params.dim_f), ..])
+                .fill(0.0);
             let pred = predict(&mut spek4)?;
             let pred3 = pred.slice(s![0, .., .., ..]).to_owned();
             let tar_waves = stft.inverse(&pred3, chunk_size)?; // [2, chunk_size]
@@ -303,7 +311,9 @@ mod tests {
         let back = stft.inverse(&spec, n).unwrap();
         let max_err = (0..n)
             .map(|i| {
-                (mix[[0, i]] - back[[0, i]]).abs().max((mix[[1, i]] - back[[1, i]]).abs())
+                (mix[[0, i]] - back[[0, i]])
+                    .abs()
+                    .max((mix[[1, i]] - back[[1, i]]).abs())
             })
             .fold(0.0f32, f32::max);
         assert!(max_err < 1e-3, "max_err={max_err}");
@@ -326,14 +336,20 @@ mod tests {
         };
         let sep = MdxSeparator::new(params, 256, 0.25);
         let out = sep
-            .demix(&mix, &mut |spec: &Array4<f32>| Ok(spec.clone()), &mut |_| {})
+            .demix(
+                &mix,
+                &mut |spec: &Array4<f32>| Ok(spec.clone()),
+                &mut |_| {},
+            )
             .unwrap();
         // compare interior region (padding edges are zeroed by design)
         let start = 8192;
         let end = n - 8192;
         let max_err = (start..end)
             .map(|i| {
-                (mix[[0, i]] - out[[0, i]]).abs().max((mix[[1, i]] - out[[1, i]]).abs())
+                (mix[[0, i]] - out[[0, i]])
+                    .abs()
+                    .max((mix[[1, i]] - out[[1, i]]).abs())
             })
             .fold(0.0f32, f32::max);
         assert!(max_err < 5e-3, "max_err={max_err}");

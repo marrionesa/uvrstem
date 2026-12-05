@@ -35,7 +35,9 @@ impl DecodedAudio {
     /// Build from interleaved data (e.g. model output) with explicit channel count.
     pub fn from_interleaved(data: &[f32], channels: usize, sample_rate: u32) -> Result<Self> {
         if channels == 0 || data.len() % channels != 0 {
-            return Err(Error::Decode("interleaved data not divisible by channels".into()));
+            return Err(Error::Decode(
+                "interleaved data not divisible by channels".into(),
+            ));
         }
         let frames = data.len() / channels;
         let mut out = vec![Vec::with_capacity(frames); channels];
@@ -96,7 +98,12 @@ pub fn decode_file(path: &std::path::Path) -> Result<DecodedAudio> {
     }
 
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| Error::Decode(format!("probe failed: {e}")))?;
     let mut format = probed.format;
     let track = format

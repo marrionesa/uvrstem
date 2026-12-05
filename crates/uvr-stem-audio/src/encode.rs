@@ -130,8 +130,7 @@ fn encode_flac(audio: &DecodedAudio, path: &std::path::Path) -> Result<()> {
     stream
         .write(&mut sink)
         .map_err(|e| Error::Encode(format!("flac serialize: {e}")))?;
-    std::fs::write(path, sink.as_slice())
-        .map_err(|e| Error::Encode(format!("flac write: {e}")))?;
+    std::fs::write(path, sink.as_slice()).map_err(|e| Error::Encode(format!("flac write: {e}")))?;
     Ok(())
 }
 
@@ -180,11 +179,15 @@ fn encode_mp3(audio: &DecodedAudio, path: &std::path::Path, bitrate: u32) -> Res
     builder
         .set_quality(mp3lame_encoder::Quality::Best)
         .map_err(|e| Error::Encode(format!("mp3 quality: {e}")))?;
-    let mut encoder = builder.build().map_err(|e| Error::Encode(format!("mp3 build: {e}")))?;
+    let mut encoder = builder
+        .build()
+        .map_err(|e| Error::Encode(format!("mp3 build: {e}")))?;
 
     let mut out: Vec<u8> = Vec::new();
     if ch == 1 {
-        let mono: Vec<f32> = (0..frames).map(|i| audio.channels[0][i].clamp(-1.0, 1.0)).collect();
+        let mono: Vec<f32> = (0..frames)
+            .map(|i| audio.channels[0][i].clamp(-1.0, 1.0))
+            .collect();
         out.reserve(mp3lame_encoder::max_required_buffer_size(frames));
         let written = encoder
             .encode_to_vec(MonoPcm(&mono), &mut out)
@@ -194,11 +197,21 @@ fn encode_mp3(audio: &DecodedAudio, path: &std::path::Path, bitrate: u32) -> Res
             .flush_to_vec::<FlushNoGap>(&mut out)
             .map_err(|e| Error::Encode(format!("mp3 flush: {e}")))?;
     } else {
-        let left: Vec<f32> = (0..frames).map(|i| audio.channels[0][i].clamp(-1.0, 1.0)).collect();
-        let right: Vec<f32> = (0..frames).map(|i| audio.channels[1][i].clamp(-1.0, 1.0)).collect();
+        let left: Vec<f32> = (0..frames)
+            .map(|i| audio.channels[0][i].clamp(-1.0, 1.0))
+            .collect();
+        let right: Vec<f32> = (0..frames)
+            .map(|i| audio.channels[1][i].clamp(-1.0, 1.0))
+            .collect();
         out.reserve(mp3lame_encoder::max_required_buffer_size(frames));
         encoder
-            .encode_to_vec(DualPcm { left: &left, right: &right }, &mut out)
+            .encode_to_vec(
+                DualPcm {
+                    left: &left,
+                    right: &right,
+                },
+                &mut out,
+            )
             .map_err(|e| Error::Encode(format!("mp3 encode: {e}")))?;
         encoder
             .flush_to_vec::<FlushNoGap>(&mut out)

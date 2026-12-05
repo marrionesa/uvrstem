@@ -1,9 +1,9 @@
 //! Downloads a small, curated set of MDX models supported by the native pipeline.
 
+use crate::catalog::{ModelArch, ModelCatalog, ModelEntry, ModelStatus};
+use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use serde::Serialize;
-use crate::catalog::{ModelArch, ModelCatalog, ModelEntry, ModelStatus};
 use uvr_stem_core::{Error, Result};
 
 #[derive(Debug, Clone, Serialize)]
@@ -35,7 +35,10 @@ const CATALOG: [DownloadableModel; 11] = [
         size_bytes: 0,
         primary_stem: "Vocals",
         description: "Separación de voz, compatible con el motor MDX de UVR Stem.",
-        dim_f: 3072, dim_t: 256, n_fft: 8192, compensate: 1.035,
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 8192,
+        compensate: 1.035,
     },
     DownloadableModel {
         id: "uvr-mdx-inst-hq-3",
@@ -44,17 +47,119 @@ const CATALOG: [DownloadableModel; 11] = [
         size_bytes: 0,
         primary_stem: "Instrumental",
         description: "Separación instrumental, compatible con el motor MDX de UVR Stem.",
-        dim_f: 2048, dim_t: 256, n_fft: 8192, compensate: 1.035,
+        dim_f: 2048,
+        dim_t: 256,
+        n_fft: 8192,
+        compensate: 1.035,
     },
-    DownloadableModel { id: "mdx-inst-hq-1", display_name: "UVR-MDX-NET-Inst_HQ_1", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Instrumental de alta calidad · MDX-Net.", dim_f: 3072, dim_t: 256, n_fft: 6144, compensate: 1.035 },
-    DownloadableModel { id: "mdx-inst-hq-2", display_name: "UVR-MDX-NET-Inst_HQ_2", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Instrumental de alta calidad · MDX-Net.", dim_f: 3072, dim_t: 256, n_fft: 6144, compensate: 1.035 },
-    DownloadableModel { id: "mdx-inst-1", display_name: "UVR-MDX-NET-Inst_1", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Separación instrumental · MDX-Net.", dim_f: 3072, dim_t: 256, n_fft: 7680, compensate: 1.035 },
-    DownloadableModel { id: "mdx-inst-2", display_name: "UVR-MDX-NET-Inst_2", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Separación instrumental · MDX-Net.", dim_f: 3072, dim_t: 256, n_fft: 7680, compensate: 1.035 },
-    DownloadableModel { id: "mdx-inst-3", display_name: "UVR-MDX-NET-Inst_3", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Separación instrumental · MDX-Net.", dim_f: 3072, dim_t: 256, n_fft: 7680, compensate: 1.035 },
-    DownloadableModel { id: "mdx-main", display_name: "UVR_MDXNET_Main", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Vocals", description: "Separación vocal general · MDX-Net.", dim_f: 2048, dim_t: 256, n_fft: 6144, compensate: 1.035 },
-    DownloadableModel { id: "mdx-net-1", display_name: "UVR_MDXNET_1_9703", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Vocals", description: "Separación vocal · MDX-Net.", dim_f: 2048, dim_t: 256, n_fft: 6144, compensate: 1.035 },
-    DownloadableModel { id: "mdx-net-2", display_name: "UVR_MDXNET_2_9682", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Vocals", description: "Separación vocal · MDX-Net.", dim_f: 2048, dim_t: 256, n_fft: 6144, compensate: 1.035 },
-    DownloadableModel { id: "mdx-karaoke", display_name: "UVR_MDXNET_KARA", arch: ModelArch::Mdx, size_bytes: 0, primary_stem: "Instrumental", description: "Aislamiento de instrumental tipo karaoke · MDX-Net.", dim_f: 2048, dim_t: 256, n_fft: 6144, compensate: 1.035 },
+    DownloadableModel {
+        id: "mdx-inst-hq-1",
+        display_name: "UVR-MDX-NET-Inst_HQ_1",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Instrumental de alta calidad · MDX-Net.",
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-inst-hq-2",
+        display_name: "UVR-MDX-NET-Inst_HQ_2",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Instrumental de alta calidad · MDX-Net.",
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-inst-1",
+        display_name: "UVR-MDX-NET-Inst_1",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Separación instrumental · MDX-Net.",
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 7680,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-inst-2",
+        display_name: "UVR-MDX-NET-Inst_2",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Separación instrumental · MDX-Net.",
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 7680,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-inst-3",
+        display_name: "UVR-MDX-NET-Inst_3",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Separación instrumental · MDX-Net.",
+        dim_f: 3072,
+        dim_t: 256,
+        n_fft: 7680,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-main",
+        display_name: "UVR_MDXNET_Main",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Vocals",
+        description: "Separación vocal general · MDX-Net.",
+        dim_f: 2048,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-net-1",
+        display_name: "UVR_MDXNET_1_9703",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Vocals",
+        description: "Separación vocal · MDX-Net.",
+        dim_f: 2048,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-net-2",
+        display_name: "UVR_MDXNET_2_9682",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Vocals",
+        description: "Separación vocal · MDX-Net.",
+        dim_f: 2048,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
+    DownloadableModel {
+        id: "mdx-karaoke",
+        display_name: "UVR_MDXNET_KARA",
+        arch: ModelArch::Mdx,
+        size_bytes: 0,
+        primary_stem: "Instrumental",
+        description: "Aislamiento de instrumental tipo karaoke · MDX-Net.",
+        dim_f: 2048,
+        dim_t: 256,
+        n_fft: 6144,
+        compensate: 1.035,
+    },
 ];
 
 fn url_for(id: &str) -> Option<&'static str> {
@@ -74,7 +179,9 @@ fn url_for(id: &str) -> Option<&'static str> {
     }
 }
 
-pub fn list_downloadable() -> Vec<DownloadableModel> { CATALOG.to_vec() }
+pub fn list_downloadable() -> Vec<DownloadableModel> {
+    CATALOG.to_vec()
+}
 
 pub fn download_model(
     model_id: &str,
@@ -83,9 +190,15 @@ pub fn download_model(
     catalog_path: &Path,
     progress: impl Fn(ModelDownloadProgress),
 ) -> Result<ModelEntry> {
-    let model = CATALOG.iter().find(|m| m.id == model_id)
+    let model = CATALOG
+        .iter()
+        .find(|m| m.id == model_id)
         .ok_or_else(|| Error::Model(format!("unknown downloadable model: {model_id}")))?;
-    if let Some(existing) = catalog.models.iter().find(|m| m.notes == format!("catalog_id:{model_id}") && m.file.exists()) {
+    if let Some(existing) = catalog
+        .models
+        .iter()
+        .find(|m| m.notes == format!("catalog_id:{model_id}") && m.file.exists())
+    {
         return Ok(existing.clone());
     }
     std::fs::create_dir_all(models_dir)?;
@@ -99,8 +212,12 @@ pub fn download_model(
         downloaded_bytes: 0,
         total_bytes: None,
     });
-    let response = ureq::get(url).call().map_err(|e| Error::Model(format!("download request failed: {e}")))?;
-    let total = response.header("Content-Length").and_then(|v| v.parse::<u64>().ok());
+    let response = ureq::get(url)
+        .call()
+        .map_err(|e| Error::Model(format!("download request failed: {e}")))?;
+    let total = response
+        .header("Content-Length")
+        .and_then(|v| v.parse::<u64>().ok());
     progress(ModelDownloadProgress {
         model_id: model_id.into(),
         downloaded_bytes: 0,
@@ -112,26 +229,42 @@ pub fn download_model(
         let mut buf = [0u8; 256 * 1024];
         let mut downloaded = 0u64;
         loop {
-            let n = reader.read(&mut buf).map_err(|e| Error::Model(format!("download read failed: {e}")))?;
-            if n == 0 { break; }
+            let n = reader
+                .read(&mut buf)
+                .map_err(|e| Error::Model(format!("download read failed: {e}")))?;
+            if n == 0 {
+                break;
+            }
             file.write_all(&buf[..n])?;
             downloaded += n as u64;
-            progress(ModelDownloadProgress { model_id: model_id.into(), downloaded_bytes: downloaded, total_bytes: total });
+            progress(ModelDownloadProgress {
+                model_id: model_id.into(),
+                downloaded_bytes: downloaded,
+                total_bytes: total,
+            });
         }
         file.sync_all()?;
         Ok(downloaded)
     })();
     let downloaded = match download_result {
         Ok(bytes) => bytes,
-        Err(error) => { let _ = std::fs::remove_file(&partial); return Err(error); }
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
     };
     if downloaded < 1024 * 1024 {
         let _ = std::fs::remove_file(&partial);
-        return Err(Error::Model("downloaded file is too small to be a valid ONNX model".into()));
+        return Err(Error::Model(
+            "downloaded file is too small to be a valid ONNX model".into(),
+        ));
     }
     let sha256 = match crate::manifest::hash_file(&partial) {
         Ok(hash) => hash,
-        Err(error) => { let _ = std::fs::remove_file(&partial); return Err(error); }
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
     };
     if let Err(error) = std::fs::rename(&partial, &target) {
         let _ = std::fs::remove_file(&partial);
@@ -150,7 +283,11 @@ pub fn download_model(
         status: ModelStatus::Ready,
         notes: format!("catalog_id:{model_id}"),
     };
-    if let Some(index) = catalog.models.iter().position(|m| m.notes == format!("catalog_id:{model_id}")) {
+    if let Some(index) = catalog
+        .models
+        .iter()
+        .position(|m| m.notes == format!("catalog_id:{model_id}"))
+    {
         catalog.models[index] = entry.clone();
     } else {
         catalog.models.push(entry.clone());

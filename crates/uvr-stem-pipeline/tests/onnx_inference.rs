@@ -15,7 +15,11 @@ fn model_path() -> Option<PathBuf> {
         "../../models/downloaded/UVR-MDX-NET-Voc_FT.onnx",
         "../../../models/downloaded/UVR-MDX-NET-Voc_FT.onnx",
     ];
-    candidates.iter().map(Path::new).find(|p| p.exists()).map(Path::to_path_buf)
+    candidates
+        .iter()
+        .map(Path::new)
+        .find(|p| p.exists())
+        .map(Path::to_path_buf)
 }
 
 // Verified empirically against the downloaded ONNX (ORT reports dim_f=3072):
@@ -99,7 +103,13 @@ fn onnx_full_mdx_pipeline_produces_finite_output() {
 
     // Output must be finite and within plausible audio range (compensate factor applied)
     let max_abs = source.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
-    assert!(source.iter().all(|v| v.is_finite()), "output must be finite");
+    assert!(
+        source.iter().all(|v| v.is_finite()),
+        "output must be finite"
+    );
     assert!(max_abs < 10.0, "output peak implausible: {max_abs}");
-    assert!(max_abs > 1e-6, "output is all zeros — inference produced nothing");
+    assert!(
+        max_abs > 1e-6,
+        "output is all zeros — inference produced nothing"
+    );
 }

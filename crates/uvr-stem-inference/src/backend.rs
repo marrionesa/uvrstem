@@ -29,7 +29,12 @@ pub fn detect_providers() -> Vec<ProviderInfo> {
         kind: DeviceKind::Cpu,
         name: "CPUExecutionProvider".into(),
         available: true,
-        detail: format!("{} threads", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)),
+        detail: format!(
+            "{} threads",
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+        ),
     });
 
     // CUDA: only if compiled with the cuda feature AND runtime libs load.

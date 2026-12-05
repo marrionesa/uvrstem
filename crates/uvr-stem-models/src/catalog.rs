@@ -6,8 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use uvr_stem_core::{Error, Result};
 
-
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ModelArch {
@@ -79,13 +77,15 @@ impl ModelCatalog {
         if !path.exists() {
             return Err(Error::ModelNotFound(path.display().to_string()));
         }
-        let meta = std::fs::metadata(path)
-            .map_err(|e| Error::Model(format!("stat: {e}")))?;
+        let meta = std::fs::metadata(path).map_err(|e| Error::Model(format!("stat: {e}")))?;
         let arch = ModelArch::detect_from_extension(path)?;
         let id = crate::manifest::hash_file(path)?;
-        let name = display_name
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().to_string());
+        let name = display_name.map(|s| s.to_string()).unwrap_or_else(|| {
+            path.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string()
+        });
 
         let entry = ModelEntry {
             id: id[..16].to_string(),

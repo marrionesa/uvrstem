@@ -3,7 +3,12 @@
 use std::path::Path;
 
 /// Build the output path for a stem: `<output_dir>/<base>_(<stem>).<ext>`.
-pub fn stem_file_base(output_dir: &Path, input_file: &Path, stem: &str, ext: &str) -> std::path::PathBuf {
+pub fn stem_file_base(
+    output_dir: &Path,
+    input_file: &Path,
+    stem: &str,
+    ext: &str,
+) -> std::path::PathBuf {
     let base = input_file
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -18,7 +23,12 @@ mod tests {
 
     #[test]
     fn naming_convention() {
-        let p = stem_file_base(&PathBuf::from("/tmp/out"), &PathBuf::from("/music/song.mp3"), "Vocals", "wav");
+        let p = stem_file_base(
+            &PathBuf::from("/tmp/out"),
+            &PathBuf::from("/music/song.mp3"),
+            "Vocals",
+            "wav",
+        );
         assert_eq!(p, PathBuf::from("/tmp/out/song_(Vocals).wav"));
     }
 }

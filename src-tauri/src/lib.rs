@@ -55,15 +55,22 @@ fn list_downloadable_models() -> Vec<uvr_stem_models::download::DownloadableMode
 }
 
 #[tauri::command]
-fn download_model(app: AppHandle, state: State<'_, AppState>, model_id: String) -> Result<ModelEntry, String> {
+fn download_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<ModelEntry, String> {
     let mut catalog = state.catalog.lock().map_err(|e| e.to_string())?;
     uvr_stem_models::download::download_model(
         &model_id,
         &state.data_dir.join("models"),
         &mut catalog,
         &state.catalog_path,
-        |progress| { let _ = app.emit("model://download-progress", &progress); },
-    ).map_err(app_error)
+        |progress| {
+            let _ = app.emit("model://download-progress", &progress);
+        },
+    )
+    .map_err(app_error)
 }
 
 #[tauri::command]
@@ -87,12 +94,16 @@ fn import_model(
 #[tauri::command]
 fn remove_model(state: State<'_, AppState>, id: String) -> Result<bool, String> {
     let mut catalog = state.catalog.lock().unwrap();
-    let downloaded_path = catalog.find(&id).filter(|m| m.notes.starts_with("catalog_id:"))
+    let downloaded_path = catalog
+        .find(&id)
+        .filter(|m| m.notes.starts_with("catalog_id:"))
         .map(|m| m.file.clone());
     let removed = catalog.remove(&id);
     if removed {
         catalog.save(&state.catalog_path).map_err(app_error)?;
-        if let Some(path) = downloaded_path { let _ = std::fs::remove_file(path); }
+        if let Some(path) = downloaded_path {
+            let _ = std::fs::remove_file(path);
+        }
     }
     Ok(removed)
 }
@@ -104,7 +115,11 @@ fn hardware_info() -> serde_json::Value {
     let mut sys = System::new_all();
     sys.refresh_all();
     let cpus: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
-    let cpu_usage = if cpus.is_empty() { 0.0 } else { cpus.iter().sum::<f32>() / cpus.len() as f32 };
+    let cpu_usage = if cpus.is_empty() {
+        0.0
+    } else {
+        cpus.iter().sum::<f32>() / cpus.len() as f32
+    };
     let total_mem = sys.total_memory();
     let used_mem = sys.used_memory();
     serde_json::json!({
@@ -176,11 +191,13 @@ fn submit_job(
                 .map_err(|e| Error::Inference(format!("output not 4D: {e}")))?;
             Ok(view4.to_owned())
         };
-        Ok(Box::new(SessionOpsImpl { run: Box::new(run) }) as Box<dyn uvr_stem_pipeline::jobs::SessionOps>)
+        Ok(Box::new(SessionOpsImpl { run: Box::new(run) })
+            as Box<dyn uvr_stem_pipeline::jobs::SessionOps>)
     });
 
-    let params_provider: Arc<dyn Fn(&str) -> std::result::Result<MdxParams, uvr_stem_core::Error> + Send + Sync> =
-        Arc::new(move |_id| Ok(params.clone()));
+    let params_provider: Arc<
+        dyn Fn(&str) -> std::result::Result<MdxParams, uvr_stem_core::Error> + Send + Sync,
+    > = Arc::new(move |_id| Ok(params.clone()));
 
     let (tx, rx) = crossbeam_channel::unbounded::<JobEvent>();
     // Forward events to the frontend
@@ -203,7 +220,9 @@ fn submit_job(
         },
         mp3_bitrate: args.mp3_bitrate.unwrap_or(320),
     };
-    Ok(state.queue.submit(req, session_factory, params_provider, tx))
+    Ok(state
+        .queue
+        .submit(req, session_factory, params_provider, tx))
 }
 
 #[tauri::command]
@@ -217,14 +236,22 @@ fn list_jobs(state: State<'_, AppState>) -> Vec<(u64, uvr_stem_pipeline::jobs::J
 }
 
 /// Closure bundle passed to the job queue.
-type PredictFn = Box<dyn FnMut(&ndarray::Array4<f32>) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> + Send>;
+type PredictFn = Box<
+    dyn FnMut(
+            &ndarray::Array4<f32>,
+        ) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error>
+        + Send,
+>;
 
 struct SessionOpsImpl {
     run: PredictFn,
 }
 
 impl uvr_stem_pipeline::jobs::SessionOps for SessionOpsImpl {
-    fn run(&mut self, spec: &ndarray::Array4<f32>) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
+    fn run(
+        &mut self,
+        spec: &ndarray::Array4<f32>,
+    ) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
         (self.run)(spec)
     }
 }
@@ -232,13 +259,16 @@ impl uvr_stem_pipeline::jobs::SessionOps for SessionOpsImpl {
 /// Look up the curated MDX model parameters.
 fn mdx_params_for(entry: &ModelEntry) -> std::result::Result<MdxParams, uvr_stem_core::Error> {
     // Unknown models require explicit parameter metadata.
-    crate::model_params::lookup(&entry.sha256.clone().unwrap_or_default(), &entry.display_name)
-        .ok_or_else(|| {
-            Error::Model(format!(
-                "no parameter table entry for model '{}' — import its params or extend the registry",
-                entry.display_name
-            ))
-        })
+    crate::model_params::lookup(
+        &entry.sha256.clone().unwrap_or_default(),
+        &entry.display_name,
+    )
+    .ok_or_else(|| {
+        Error::Model(format!(
+            "no parameter table entry for model '{}' — import its params or extend the registry",
+            entry.display_name
+        ))
+    })
 }
 
 mod model_params;
@@ -259,8 +289,7 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .unwrap_or_else(|_| std::env::temp_dir().join("uvr-stem"));
-            let state = load_state(data_dir)
-                .map_err(|e| format!("failed to load state: {e}"))?;
+            let state = load_state(data_dir).map_err(|e| format!("failed to load state: {e}"))?;
             app.manage(state);
             Ok(())
         })
