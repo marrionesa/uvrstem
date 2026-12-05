@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - "**"
-    tags:
-      - "v*"
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to attach the desktop bundles to (needed when running from a branch)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -62,9 +65,9 @@ jobs:
         run: npm ci --prefix frontend
 
       - name: Check release tag versions
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           node <<'NODE'
           const fs = require('node:fs');
@@ -96,7 +99,7 @@ jobs:
 
   release:
     name: Desktop release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     needs: checks
     permissions:
       contents: write
@@ -171,10 +174,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: src-tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: UVR Stem ${{ github.ref_name }}
+          tagName: ${{ inputs.release_tag || github.ref_name }}
+          releaseName: UVR Stem ${{ inputs.release_tag || github.ref_name }}
           releaseBody: |
-            UVR Stem desktop release ${{ github.ref_name }}.
+            UVR Stem desktop release ${{ inputs.release_tag || github.ref_name }}.
 
             Review the platform bundles below. macOS builds are unsigned and not notarized; Gatekeeper may require users to allow them manually.
           releaseDraft: true

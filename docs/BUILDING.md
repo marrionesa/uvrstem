@@ -52,7 +52,7 @@ Build and installation of bundles must be validated on the target platform befor
 
 ## GitHub CI and release builds
 
-`.github/workflows/ci-release.yml` runs formatting, Rust checks/tests, and a frontend build on pushes and pull requests. Pushing a tag such as `v0.1.0` runs native release builds for Linux, Windows, macOS Intel, and Apple Silicon, then creates a draft GitHub release containing the bundles. The tag must match the versions in `src-tauri/tauri.conf.json`, the root Cargo workspace, and `frontend/package.json`.
+`.github/workflows/ci-release.yml` runs formatting, Rust checks/tests, and a frontend build on pushes and pull requests. To build native release bundles for Linux, Windows, macOS Intel, and Apple Silicon, run **CI and desktop releases** manually from a version tag such as `v0.1.0`; when dispatching from a branch, enter the existing version tag in `release_tag`. It creates or updates a draft GitHub release containing the bundles. The tag must match the versions in `src-tauri/tauri.conf.json`, the root Cargo workspace, and `frontend/package.json`.
 
 Linux CI and release bundles use Ubuntu 24.04 because the prebuilt ONNX Runtime archive needs a newer C++ runtime than Ubuntu 22.04 provides. This may limit compatibility with older Linux distributions.
 
