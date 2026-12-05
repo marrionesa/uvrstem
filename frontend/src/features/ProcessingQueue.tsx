@@ -1,29 +1,31 @@
 import { useAppStore } from "../stores/appStore";
+import { useI18n } from "../i18n";
 
 export default function ProcessingQueue() {
   const jobs = useAppStore((s) => s.jobs);
   const history = useAppStore((s) => s.history);
+  const { t } = useI18n();
   const entries = Object.values(jobs).sort((a, b) => b.jobId - a.jobId);
 
   return (
     <div className="max-w-5xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold">Processing Queue</h1>
+        <h1 className="text-2xl font-semibold">{t("queue")}</h1>
         <p className="text-slate-400 text-sm mt-1">
-          Native job queue with cancellation. Each job runs in a dedicated worker thread.
+          {t("queueDescription")}
         </p>
       </header>
 
       {entries.length === 0 ? (
         <div className="card text-center text-slate-500 py-10 text-sm">
-          No jobs in this session yet. Start one from the Separation workspace.
+          {t("noJobs")}
         </div>
       ) : (
         <div className="space-y-3">
           {entries.map((j) => (
             <div key={j.jobId} className="card">
               <div className="flex items-center justify-between mb-2">
-                <div className="text-sm font-medium">Job #{j.jobId}</div>
+                <div className="text-sm font-medium">{t("job")} #{j.jobId}</div>
                 <span
                   className={`text-xs px-2 py-0.5 rounded-full ${
                     j.status === "completed"
@@ -37,7 +39,7 @@ export default function ProcessingQueue() {
                       : "bg-surface-600 text-slate-300"
                   }`}
                 >
-                  {j.status}
+                  {t(j.status === "running" ? "statusRunning" : j.status === "completed" ? "statusCompleted" : j.status === "failed" ? "statusFailed" : j.status === "cancelled" ? "statusCancelled" : "statusQueued")}
                 </span>
               </div>
               <div className="flex justify-between text-xs text-slate-400 mb-1">
@@ -69,11 +71,11 @@ export default function ProcessingQueue() {
 
       {history.length > 0 && (
         <div className="card">
-          <div className="label">Output history</div>
+          <div className="label">{t("history")}</div>
           <ul className="text-xs font-mono space-y-1 mt-2">
             {history.map((h, i) => (
               <li key={i} className="text-slate-400">
-                <span className="text-slate-600">{h.at}</span> job#{h.jobId} {h.stem} → {h.path}
+                <span className="text-slate-600">{h.at}</span> {t("job")}#{h.jobId} {h.stem} → {h.path}
               </li>
             ))}
           </ul>

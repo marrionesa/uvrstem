@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, HardwareInfo } from "../services/tauri";
+import { useI18n } from "../i18n";
 
 export default function HardwareMonitor() {
+  const { t } = useI18n();
   const [info, setInfo] = useState<HardwareInfo | null>(null);
   const [error, setError] = useState("");
 
@@ -29,14 +31,14 @@ export default function HardwareMonitor() {
   if (error) {
     return (
       <div className="max-w-5xl">
-        <h1 className="text-2xl font-semibold">Hardware Monitor</h1>
+        <h1 className="text-2xl font-semibold">{t("hardwareMonitor")}</h1>
         <div className="text-sm text-red-400 mt-3">{error}</div>
       </div>
     );
   }
 
   if (!info) {
-    return <div className="text-slate-500 text-sm">Reading hardware metrics…</div>;
+    return <div className="text-slate-500 text-sm">{t("loadingHardware")}</div>;
   }
 
   const memPct = info.memory.used_percent ?? 0;
@@ -45,15 +47,15 @@ export default function HardwareMonitor() {
   return (
     <div className="max-w-5xl space-y-5">
       <header>
-        <h1 className="text-2xl font-semibold">Hardware Monitor</h1>
-        <p className="text-slate-400 text-sm mt-1">Live metrics via sysinfo (2 s refresh) — real data, not simulated.</p>
+        <h1 className="text-2xl font-semibold">{t("hardwareMonitor")}</h1>
+        <p className="text-slate-400 text-sm mt-1">{t("liveMetrics")}</p>
       </header>
 
       <div className="grid grid-cols-2 gap-4">
         <div className="card">
           <div className="label">CPU</div>
-          <div className="text-sm text-slate-300">{info.cpu.name || "unknown"}</div>
-          <div className="text-xs text-slate-500">{info.cpu.cores} logical cores</div>
+          <div className="text-sm text-slate-300">{info.cpu.name || t("unknown")}</div>
+          <div className="text-xs text-slate-500">{info.cpu.cores} {t("logicalCores")}</div>
           <div className="mt-3 flex items-center gap-2">
             <div className="flex-1 h-2 bg-surface-700 rounded overflow-hidden">
               <div className="h-full bg-accent-teal" style={{ width: `${info.cpu.usage_percent}%` }} />
@@ -63,7 +65,7 @@ export default function HardwareMonitor() {
         </div>
 
         <div className="card">
-          <div className="label">Memory</div>
+          <div className="label">{t("memory")}</div>
           <div className="text-sm text-slate-300">
             {fmtGb(info.memory.used_bytes)} / {fmtGb(info.memory.total_bytes)}
           </div>
@@ -77,7 +79,7 @@ export default function HardwareMonitor() {
       </div>
 
       <div className="card">
-        <div className="label">Inference providers</div>
+        <div className="label">{t("inferenceProviders")}</div>
         <div className="space-y-2 mt-2">
           {info.providers.map((p) => (
             <div key={p.name} className="flex items-center gap-3 text-sm">
@@ -90,7 +92,7 @@ export default function HardwareMonitor() {
           ))}
         </div>
         <div className="text-[10px] text-slate-600 mt-3">
-          GPU memory/usage readouts require the CUDA build (feature "cuda") and appear here once enabled.
+          {t("cudaNotice")}
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import ProcessingQueue from "./features/ProcessingQueue";
 import AudioTools from "./features/AudioTools";
 import HardwareMonitor from "./features/HardwareMonitor";
 import Settings from "./features/Settings";
+import { useI18n } from "./i18n";
 
 const SECTIONS: Record<string, () => JSX.Element> = {
   overview: SeparationWorkspace,
@@ -23,6 +24,7 @@ export default function App() {
   const startEventStream = useAppStore((s) => s.startEventStream);
   const loadProviders = useAppStore((s) => s.loadProviders);
   const loadModels = useAppStore((s) => s.loadModels);
+  const { t } = useI18n();
 
   useEffect(() => {
     startEventStream();
@@ -42,12 +44,12 @@ export default function App() {
               className="btn border border-cyan-900/70 text-slate-200 hover:border-cyan-400"
               onClick={() => setSection("separation")}
             >
-              <span aria-hidden="true">←</span> Volver al separador
+              {t("back")}
             </button>
             <button
               className="text-sm font-semibold tracking-tight text-slate-300 hover:text-white"
               onClick={() => setSection("separation")}
-              aria-label="Ir a la ventana principal"
+              aria-label={t("goHome")}
             >
               UVR <span className="text-accent-teal">Stem</span>
             </button>

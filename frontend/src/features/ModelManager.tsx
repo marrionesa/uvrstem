@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { api, DownloadableModel, ModelDownloadProgress, pickFile } from "../services/tauri";
+import { useI18n } from "../i18n";
 
 const ARCH_INFO: Record<string, string> = {
   mdx: "MDX-Net ONNX — runs natively via ONNX Runtime",
@@ -13,6 +14,7 @@ export default function ModelManager() {
   const models = useAppStore((s) => s.models);
   const importModel = useAppStore((s) => s.importModel);
   const removeModel = useAppStore((s) => s.removeModel);
+  const { t } = useI18n();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [available, setAvailable] = useState<DownloadableModel[]>([]);
@@ -32,14 +34,14 @@ export default function ModelManager() {
         }
       })
       .catch((e) => {
-        if (!cancelled) setError(`No se pudo preparar el progreso de descarga: ${String(e)}`);
+        if (!cancelled) setError(`${t("downloadProgressError")} ${String(e)}`);
       });
     api.listDownloadableModels().then(setAvailable).catch((e) => setError(String(e)));
     return () => {
       cancelled = true;
       unlisten?.();
     };
-  }, []);
+  }, [t]);
 
   async function onDownload(id: string) {
     setError("");
@@ -65,7 +67,7 @@ export default function ModelManager() {
     setError("");
     setBusy(true);
     try {
-      const p = await pickFile("Select model file", ["onnx", "pth", "chpt", "ckpt"]);
+    const p = await pickFile(t("importModel"), ["onnx", "pth", "chpt", "ckpt"]);
       if (!p) return;
       await importModel(p);
     } catch (e) {
@@ -85,13 +87,13 @@ export default function ModelManager() {
     <div className="max-w-5xl space-y-5">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Model Manager</h1>
+          <h1 className="text-2xl font-semibold">{t("modelManager")}</h1>
           <p className="text-slate-400 text-sm mt-1">
-            Descarga modelos compatibles directamente en la aplicación. Se registra el hash SHA-256 de cada archivo.
+            {t("modelDescription")}
           </p>
         </div>
         <button className="btn btn-primary" onClick={onImport} disabled={busy}>
-          {busy ? activeDownloadId ? "Descargando…" : "Importing…" : "Import model"}
+          {busy ? activeDownloadId ? t("downloading") : t("importing") : t("importModel")}
         </button>
       </header>
 
@@ -102,7 +104,7 @@ export default function ModelManager() {
       )}
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Modelos disponibles</h2>
+        <h2 className="text-lg font-semibold">{t("availableModels")}</h2>
         <div className="grid gap-3 md:grid-cols-2">
           {available.map((model) => {
             const installed = models.some((m) => m.notes === `catalog_id:${model.id}`);
@@ -131,14 +133,14 @@ export default function ModelManager() {
                   <p className="text-xs text-slate-400 mt-1">
                     {percent === null
                       ? progress.downloaded_bytes > 0
-                        ? `Descargando · ${fmtSize(progress.downloaded_bytes)} recibidos`
-                        : "Conectando y preparando la descarga…"
+                        ? `${t("downloading")} · ${fmtSize(progress.downloaded_bytes)} ${t("received")}`
+                        : t("connecting")
                       : `${percent}% · ${fmtSize(progress.downloaded_bytes)} de ${fmtSize(progress.total_bytes!)}`}
                   </p>
                 </div>}
               </div>
               <button className="btn btn-primary shrink-0" onClick={() => onDownload(model.id)} disabled={busy || installed || !progressListenerReady}>
-                {installed ? "Instalado" : isDownloading ? "Descargando…" : "Descargar"}
+                {installed ? t("installed") : isDownloading ? t("downloading") : t("download")}
               </button>
             </article>;
           })}
@@ -146,8 +148,8 @@ export default function ModelManager() {
       </section>
 
       <div className="border-t border-surface-700 pt-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Modelos instalados</h2>
-        <button className="btn" onClick={onImport} disabled={busy}>{busy ? activeDownloadId ? "Descargando…" : "Importing…" : "Import model"}</button>
+        <h2 className="text-lg font-semibold">{t("installedModels")}</h2>
+        <button className="btn" onClick={onImport} disabled={busy}>{busy ? activeDownloadId ? t("downloading") : t("importing") : t("importModel")}</button>
       </div>
 
       <div className="text-xs text-slate-500 grid grid-cols-2 gap-2">
@@ -161,18 +163,18 @@ export default function ModelManager() {
 
       {models.length === 0 ? (
         <div className="card text-center text-slate-500 py-10 text-sm">
-          No models installed yet. Descarga un modelo compatible arriba o importa un archivo local.
+          {t("noModels")}
         </div>
       ) : (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-slate-500 border-b border-surface-700">
-                <th className="px-4 py-2">Name</th>
-                <th className="px-4 py-2">Arch</th>
-                <th className="px-4 py-2">Size</th>
-                <th className="px-4 py-2">Primary stem</th>
-                <th className="px-4 py-2">Status</th>
+                <th className="px-4 py-2">{t("modelName")}</th>
+                <th className="px-4 py-2">{t("architecture")}</th>
+                <th className="px-4 py-2">{t("size")}</th>
+                <th className="px-4 py-2">{t("primaryStem")}</th>
+                <th className="px-4 py-2">{t("status")}</th>
                 <th className="px-4 py-2">SHA-256</th>
                 <th className="px-4 py-2"></th>
               </tr>
@@ -205,7 +207,7 @@ export default function ModelManager() {
                       className="text-xs text-red-400 hover:text-red-300"
                       onClick={() => removeModel(m.id)}
                     >
-                      remove
+                      {t("remove")}
                     </button>
                   </td>
                 </tr>
