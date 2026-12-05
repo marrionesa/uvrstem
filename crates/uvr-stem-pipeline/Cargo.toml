@@ -1,0 +1,25 @@
+[package]
+name = "uvr-stem-pipeline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "MDX audio separation pipeline and job queue for UVR Stem"
+
+[dependencies]
+uvr-stem-core.workspace = true
+uvr-stem-audio.workspace = true
+uvr-stem-dsp.workspace = true
+uvr-stem-inference.workspace = true
+uvr-stem-models.workspace = true
+ndarray.workspace = true
+rustfft.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,149 @@
+// Typed wrappers around the Tauri commands exposed by src-tauri.
+
+// Detect tauri APIs at runtime so the UI can also run in a plain browser for styling work.
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
+
+const isTauri = (): boolean =>
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauri()) {
+    throw new Error(`Tauri backend not available (command '${cmd}' requires the desktop app)`);
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<T>(cmd, args);
+}
+
+async function listen<T>(event: string, handler: (payload: T) => void): Promise<() => void> {
+  if (!isTauri()) {
+    return () => undefined;
+  }
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen<T>(event, (e) => handler(e.payload));
+  return unlisten;
+}
+
+export interface ProviderInfo {
+  kind: "cpu" | "cuda";
+  name: string;
+  available: boolean;
+  detail: string;
+}
+
+export interface ModelEntry {
+  id: string;
+  display_name: string;
+  arch: "mdx" | "mdxc" | "vr" | "demucs";
+  file: string;
+  sha256: string | null;
+  size_bytes: number;
+  primary_stem: string;
+  compatible_cpu: boolean;
+  compatible_gpu: boolean;
+  status: "ready" | "needs_conversion" | "blocked";
+  notes: string;
+}
+
+export interface DownloadableModel {
+  id: string;
+  display_name: string;
+  arch: ModelEntry["arch"];
+  size_bytes: number;
+  primary_stem: string;
+  description: string;
+}
+
+export interface ModelDownloadProgress {
+  model_id: string;
+  downloaded_bytes: number;
+  total_bytes: number | null;
+}
+
+export interface HardwareInfo {
+  cpu: { name: string; cores: number; usage_percent: number };
+  memory: { total_bytes: number; used_bytes: number; used_percent: number };
+  providers: ProviderInfo[];
+}
+
+export type JobEvent =
+  | { type: "started"; job_id: number }
+  | { type: "progress"; job_id: number; stage: string; fraction: number }
+  | { type: "stem_done"; job_id: number; stem: string; path: string }
+  | { type: "completed"; job_id: number }
+  | { type: "failed"; job_id: number; error: string };
+
+export interface JobStatus {
+  id: number;
+  status: "queued" | "running" | "completed" | "failed" | "cancelled";
+}
+
+export const api = {
+  detectProviders: () => invoke<ProviderInfo[]>("detect_providers"),
+  listModels: () => invoke<ModelEntry[]>("list_models"),
+  listDownloadableModels: () => invoke<DownloadableModel[]>("list_downloadable_models"),
+  downloadModel: (modelId: string) => invoke<ModelEntry>("download_model", { modelId }),
+  listenModelDownloadProgress: (handler: (progress: ModelDownloadProgress) => void) =>
+    listen<ModelDownloadProgress>("model://download-progress", handler),
+  importModel: (path: string, displayName?: string) =>
+    invoke<ModelEntry>("import_model", { path, displayName: displayName ?? null }),
+  removeModel: (id: string) => invoke<boolean>("remove_model", { id }),
+  hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
+  submitJob: (args: {
+    inputPath: string;
+    outputDir: string;
+    modelId: string;
+    segmentSize?: number;
+    overlap?: number;
+    exportFormat?: string;
+    mp3Bitrate?: number;
+  }) =>
+    invoke<number>("submit_job", {
+      args: {
+        input_path: args.inputPath,
+        output_dir: args.outputDir,
+        model_id: args.modelId,
+        segment_size: args.segmentSize ?? null,
+        overlap: args.overlap ?? null,
+        export_format: args.exportFormat ?? null,
+        mp3_bitrate: args.mp3Bitrate ?? null,
+      },
+    }),
+  cancelJob: (jobId: number) => invoke<boolean>("cancel_job", { jobId }),
+  listJobs: () => invoke<JobStatus[]>("list_jobs"),
+  listenJobEvents: (handler: (ev: JobEvent) => void) => listen<JobEvent>("job://events", handler),
+};
+
+// File dialogs (via tauri-plugin-dialog) — only usable inside the desktop app.
+export async function pickFile(title: string, extensions: string[]): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const result = await open({ multiple: false, title, filters: [{ name: "audio", extensions }] });
+  return typeof result === "string" ? result : null;
+}
+
+export async function pickDirectory(title: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const result = await open({ directory: true, title });
+  return typeof result === "string" ? result : null;
+}
+
+export async function saveFile(title: string, extensions: string[]): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({ title, filters: [{ name: "audio", extensions }] });
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauri()) {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+    return;
+  }
+
+  window.open(url, "_blank", "noopener,noreferrer");
+}

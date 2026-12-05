@@ -1,0 +1,37 @@
+# Normalize line endings for text sources
+* text=auto
+
+# Explicit text
+*.py text
+*.rs text
+*.ts text
+*.tsx text
+*.js text
+*.json text
+*.yaml text
+*.yml text
+*.toml text
+*.md text
+*.sh text eol=lf
+*.html text
+*.css text
+
+# Windows scripts keep CRLF
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.pth binary
+*.ckpt binary
+*.onnx binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.bmp binary
+*.wav binary
+*.mp3 binary
+*.flac binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

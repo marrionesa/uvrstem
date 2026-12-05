@@ -1,0 +1,168 @@
+name: ci-crates
+
+on:
+  # Manual only. Select the release tag in the ref dropdown before running.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    name: Verify and publish Rust crates (Manual)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            file \
+            libasound2-dev \
+            libayatana-appindicator3-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            pkg-config \
+            wget
+
+      - name: Verify selected tag and package versions
+        env:
+          RELEASE_REF: ${{ github.ref_name }}
+          RELEASE_REF_TYPE: ${{ github.ref_type }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+
+          if (process.env.RELEASE_REF_TYPE !== 'tag' || !/^v\d+\.\d+\.\d+$/.test(process.env.RELEASE_REF)) {
+            console.error(`Select a version tag such as v0.1.0 in the workflow ref dropdown; received ${process.env.RELEASE_REF_TYPE}:${process.env.RELEASE_REF}`);
+            process.exit(1);
+          }
+
+          const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { encoding: 'utf8' }));
+          const expected = [
+            'uvr-stem-core',
+            'uvr-stem-audio',
+            'uvr-stem-dsp',
+            'uvr-stem-formats',
+            'uvr-stem-inference',
+            'uvr-stem-models',
+            'uvr-stem-pipeline',
+          ];
+          const packages = new Map(metadata.packages.map((pkg) => [pkg.name, pkg]));
+          const appVersion = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+          const frontendVersion = JSON.parse(fs.readFileSync('frontend/package.json', 'utf8')).version;
+          const crateVersions = expected.map((name) => packages.get(name)?.version);
+          const versions = [appVersion, frontendVersion, ...crateVersions];
+          const expectedTag = `v${appVersion}`;
+
+          if (crateVersions.some((version) => !version) ||
+              versions.some((version) => version !== appVersion) ||
+              process.env.RELEASE_REF !== expectedTag) {
+            console.error(`Ref and package versions do not match. Expected ${expectedTag}; versions: ${JSON.stringify(Object.fromEntries([['tauri', appVersion], ['frontend', frontendVersion], ...expected.map((name, i) => [name, crateVersions[i]])]))}`);
+            process.exit(1);
+          }
+
+          const desktop = packages.get('uvr-stem-desktop');
+          if (!desktop || desktop.publish?.length !== 0) {
+            console.error('uvr-stem-desktop must remain marked publish = false.');
+            process.exit(1);
+          }
+
+          fs.appendFileSync(process.env.GITHUB_ENV, `RELEASE_VERSION=${appVersion}\n`);
+          console.log(`Verified ${process.env.RELEASE_REF}: all seven crates are version ${appVersion}.`);
+          NODE
+
+      - name: Verify workspace builds and tests
+        run: |
+          cargo check --workspace --locked
+          cargo test --workspace --locked
+          npm run build --prefix frontend
+
+      - name: Verify crates.io package archives
+        run: cargo package --workspace --allow-dirty --no-verify --locked --offline
+
+      - name: Publish crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          RELEASE_VERSION: ${{ env.RELEASE_VERSION }}
+          CARGO_NET_RETRY: 10
+        run: |
+          set -euo pipefail
+
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "Missing repository secret CARGO_REGISTRY_TOKEN."
+            exit 1
+          fi
+
+          index_path() {
+            local name="$1"
+            printf '%s/%s/%s' "${name:0:2}" "${name:2:2}" "$name"
+          }
+
+          version_is_indexed() {
+            local name="$1"
+            local index_url="https://index.crates.io/$(index_path "$name")"
+            local indexed_versions
+            indexed_versions="$(curl --fail --silent --show-error "$index_url" || true)"
+            printf '%s\n' "$indexed_versions" | grep -Fq "\"vers\":\"${RELEASE_VERSION}\""
+          }
+
+          wait_for_index() {
+            local name="$1"
+            for attempt in $(seq 1 60); do
+              if version_is_indexed "$name"; then
+                echo "$name ${RELEASE_VERSION} is available in the crates.io index."
+                return 0
+              fi
+              echo "Waiting for $name ${RELEASE_VERSION} to appear in the crates.io index (${attempt}/60)..."
+              sleep 5
+            done
+            echo "Timed out waiting for $name ${RELEASE_VERSION} to reach the crates.io index."
+            return 1
+          }
+
+          publish_crate() {
+            local name="$1"
+            if version_is_indexed "$name"; then
+              echo "$name ${RELEASE_VERSION} is already published; skipping it."
+              return 0
+            fi
+            cargo publish --locked -p "$name" --token "$CARGO_REGISTRY_TOKEN"
+            wait_for_index "$name"
+          }
+
+          publish_crate uvr-stem-core
+          publish_crate uvr-stem-audio
+          publish_crate uvr-stem-dsp
+          publish_crate uvr-stem-inference
+          publish_crate uvr-stem-models
+          publish_crate uvr-stem-formats
+          publish_crate uvr-stem-pipeline

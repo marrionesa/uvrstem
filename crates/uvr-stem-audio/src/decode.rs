@@ -1,0 +1,164 @@
+//! Audio decoding via Symphonia into floating-point samples.
+
+use uvr_stem_core::{Error, Result};
+
+/// Decoded audio in planar f32 format: `channels[channel][sample]`, normalized to [-1.0, 1.0].
+#[derive(Debug, Clone)]
+pub struct DecodedAudio {
+    pub sample_rate: u32,
+    /// Planar storage: one contiguous buffer per channel.
+    pub channels: Vec<Vec<f32>>,
+}
+
+impl DecodedAudio {
+    pub fn num_channels(&self) -> usize {
+        self.channels.len()
+    }
+
+    pub fn num_frames(&self) -> usize {
+        self.channels.first().map_or(0, |c| c.len())
+    }
+
+    /// Interleave into [L R L R ...] layout (what most inference paths want).
+    pub fn to_interleaved(&self) -> Vec<f32> {
+        let frames = self.num_frames();
+        let ch = self.num_channels();
+        let mut out = Vec::with_capacity(frames * ch);
+        for i in 0..frames {
+            for c in 0..ch {
+                out.push(self.channels[c][i]);
+            }
+        }
+        out
+    }
+
+    /// Build from interleaved data (e.g. model output) with explicit channel count.
+    pub fn from_interleaved(data: &[f32], channels: usize, sample_rate: u32) -> Result<Self> {
+        if channels == 0 || data.len() % channels != 0 {
+            return Err(Error::Decode("interleaved data not divisible by channels".into()));
+        }
+        let frames = data.len() / channels;
+        let mut out = vec![Vec::with_capacity(frames); channels];
+        for (i, sample) in data.iter().enumerate() {
+            out[i % channels].push(*sample);
+        }
+        Ok(Self {
+            sample_rate,
+            channels: out,
+        })
+    }
+
+    /// Convert N channels to stereo using this pipeline's channel policy:
+    /// mono duplicates to both ears; N>2 averages the extra channels into a stereo pair
+    /// mono input is duplicated to both channels; multichannel audio is downmixed.
+    pub fn to_stereo(&self) -> Result<Self> {
+        match self.num_channels() {
+            2 => Ok(self.clone()),
+            1 => Ok(Self {
+                sample_rate: self.sample_rate,
+                channels: vec![self.channels[0].clone(), self.channels[0].clone()],
+            }),
+            n => {
+                // Average all channels into mono, duplicate to stereo.
+                let mut mono = vec![0.0f32; self.num_frames()];
+                for ch in &self.channels {
+                    for (i, s) in ch.iter().enumerate() {
+                        mono[i] += s;
+                    }
+                }
+                for s in mono.iter_mut() {
+                    *s /= n as f32;
+                }
+                Ok(Self {
+                    sample_rate: self.sample_rate,
+                    channels: vec![mono.clone(), mono],
+                })
+            }
+        }
+    }
+}
+
+/// Decode any Symphonia-supported container/codec into planar f32.
+pub fn decode_file(path: &std::path::Path) -> Result<DecodedAudio> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    let src = std::fs::File::open(path)
+        .map_err(|e| Error::Decode(format!("cannot open {}: {e}", path.display())))?;
+    let mss = MediaSourceStream::new(Box::new(src), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+
+    let probed = symphonia::default::get_probe()
+        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .map_err(|e| Error::Decode(format!("probe failed: {e}")))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
+        .ok_or_else(|| Error::Decode("no audio track".into()))?
+        .clone();
+
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| Error::Decode(format!("decoder init: {e}")))?;
+
+    let sample_rate = track
+        .codec_params
+        .sample_rate
+        .ok_or_else(|| Error::Decode("unknown sample rate".into()))?;
+
+    let mut channels: Vec<Vec<f32>> = Vec::new();
+    let mut ch_count: usize = 0;
+
+    loop {
+        let packet = match format.next_packet() {
+            Ok(p) => p,
+            Err(symphonia::core::errors::Error::IoError(ref e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                break
+            }
+            Err(symphonia::core::errors::Error::ResetRequired) => {
+                return Err(Error::Decode("stream reset required".into()))
+            }
+            Err(e) => return Err(Error::Decode(format!("packet error: {e}"))),
+        };
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let spec = *decoded.spec();
+                let n_ch = spec.channels.count();
+                let mut sbuf = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                sbuf.copy_interleaved_ref(decoded);
+                let samples = sbuf.samples();
+                if channels.is_empty() {
+                    ch_count = n_ch;
+                    channels = vec![Vec::new(); n_ch];
+                }
+                // De-interleave this packet.
+                for (i, s) in samples.iter().enumerate() {
+                    channels[i % ch_count].push(*s);
+                }
+            }
+            Err(symphonia::core::errors::Error::DecodeError(_)) => continue, // skip bad packets
+            Err(e) => return Err(Error::Decode(format!("decode error: {e}"))),
+        }
+    }
+
+    if channels.is_empty() || channels[0].is_empty() {
+        return Err(Error::Decode("no audio decoded".into()));
+    }
+
+    // All channels must have equal length (they do by construction).
+    Ok(DecodedAudio {
+        sample_rate,
+        channels,
+    })
+}

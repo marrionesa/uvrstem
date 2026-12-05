@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/uvr-stem-core",
+    "crates/uvr-stem-audio",
+    "crates/uvr-stem-dsp",
+    "crates/uvr-stem-formats",
+    "crates/uvr-stem-inference",
+    "crates/uvr-stem-models",
+    "crates/uvr-stem-pipeline",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["marrionesa"]
+repository = "https://github.com/marrionesa/uvrstem"
+
+[workspace.dependencies]
+uvr-stem-core = { version = "0.1.0", path = "crates/uvr-stem-core" }
+uvr-stem-audio = { version = "0.1.0", path = "crates/uvr-stem-audio" }
+uvr-stem-dsp = { version = "0.1.0", path = "crates/uvr-stem-dsp" }
+uvr-stem-formats = { version = "0.1.0", path = "crates/uvr-stem-formats" }
+uvr-stem-inference = { version = "0.1.0", path = "crates/uvr-stem-inference" }
+uvr-stem-models = { version = "0.1.0", path = "crates/uvr-stem-models" }
+uvr-stem-pipeline = { version = "0.1.0", path = "crates/uvr-stem-pipeline" }
+
+thiserror = "2"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ndarray = "0.17"
+sha2 = "0.10"
+hex = "0.4"
+ureq = { version = "2.12", features = ["tls"] }
+tempfile = "3"
+crossbeam-channel = "0.5"
+
+# Audio I/O
+symphonia = { version = "0.5", features = ["all"] }
+hound = "3"
+flacenc = "0.5"
+mp3lame-encoder = "0.2"
+
+# DSP
+rubato = "0.16"
+rustfft = "6"
+realfft = "3"
+
+# Inference
+ort = { version = "2.0.0-rc.10", features = ["ndarray"] }
+
+# System
+sysinfo = "0.33"
+
+# Tauri
+tauri = "2"
+tauri-build = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

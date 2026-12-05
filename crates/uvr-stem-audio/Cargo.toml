@@ -1,0 +1,23 @@
+[package]
+name = "uvr-stem-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Audio decoding, resampling, and export utilities for UVR Stem"
+
+[dependencies]
+uvr-stem-core.workspace = true
+symphonia.workspace = true
+hound.workspace = true
+flacenc.workspace = true
+mp3lame-encoder.workspace = true
+rubato.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ndarray.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

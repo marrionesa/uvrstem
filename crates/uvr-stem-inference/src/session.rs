@@ -1,0 +1,134 @@
+//! Session management over ONNX Runtime models (ort 2.0 rc).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use ndarray::ArrayD;
+use ort::session::builder::GraphOptimizationLevel;
+use ort::session::Session;
+use ort::value::Value;
+
+use uvr_stem_core::{Error, Result};
+
+static ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
+
+fn environment() -> Result<&'static ort::environment::Environment> {
+    if let Some(env) = ENV.get() {
+        return Ok(env);
+    }
+    let env = ort::init()
+        .build()
+        .map_err(|e| Error::Inference(format!("ort init: {e}")))?;
+    let _ = ENV.set(env);
+    Ok(ENV.get().unwrap())
+}
+
+/// An ONNX model loaded and ready to run.
+pub struct InferenceSession {
+    session: Session,
+    pub model_path: PathBuf,
+    pub input_names: Vec<String>,
+    pub output_names: Vec<String>,
+}
+
+// ORT sessions are internally thread-safe (they carry an Arc'd inner).
+unsafe impl Send for InferenceSession {}
+unsafe impl Sync for InferenceSession {}
+
+impl InferenceSession {
+    pub fn load(path: &Path) -> Result<Self> {
+        let env = environment()?;
+        let mut builder = Session::builder(env)
+            .map_err(|e| Error::Inference(format!("session builder: {e}")))?;
+        builder = builder
+            .with_optimization_level(GraphOptimizationLevel::All)
+            .map_err(|e| Error::Inference(format!("opt level: {e}")))?;
+        builder = builder
+            .with_intra_threads(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4))
+            .map_err(|e| Error::Inference(format!("threads: {e}")))?;
+
+        let session = builder
+            .commit_from_file(path)
+            .map_err(|e| Error::Inference(format!("load {}: {e}", path.display())))?;
+
+        let input_names: Vec<String> = session.inputs().iter().map(|i| i.name().to_string()).collect();
+        let output_names: Vec<String> = session.outputs().iter().map(|o| o.name().to_string()).collect();
+
+        Ok(Self {
+            session,
+            model_path: path.to_path_buf(),
+            input_names,
+            output_names,
+        })
+    }
+
+    /// Run inference with one f32 input tensor (dynamic shape) and return all outputs.
+    /// Input must be a statically-sized ndarray (e.g. Array4); outputs come back as dyn arrays.
+    pub fn run_f32<D: ndarray::Dimension + 'static>(
+        &mut self,
+        input_name: &str,
+        data: ndarray::Array<f32, D>,
+    ) -> Result<Vec<(String, ArrayD<f32>)>> {
+        if !self.input_names.iter().any(|n| n == input_name) {
+            return Err(Error::Inference(format!(
+                "input '{input_name}' not found; model inputs: {:?}",
+                self.input_names
+            )));
+        }
+        let value = Value::from_array(data)
+            .map_err(|e| Error::Inference(format!("tensor alloc: {e}")))?;
+        let outputs = self
+            .session
+            .run(vec![(input_name.to_string(), value)])
+            .map_err(|e| Error::Inference(format!("run: {e}")))?;
+
+        let mut out = Vec::new();
+        for name in &self.output_names {
+            let val = outputs
+                .get(name.as_str())
+                .ok_or_else(|| Error::Inference(format!("missing output '{name}'")))?;
+            let view = val
+                .try_extract_array::<f32>()
+                .map_err(|e| Error::Inference(format!("extract {name}: {e}")))?;
+            out.push((name.clone(), view.to_owned()));
+        }
+        Ok(out)
+    }
+
+    pub fn input_count(&self) -> usize {
+        self.input_names.len()
+    }
+}
+
+/// Registry of loaded sessions keyed by model id, with unload support.
+#[derive(Default)]
+pub struct SessionManager {
+    sessions: Mutex<std::collections::HashMap<String, std::sync::Arc<Mutex<InferenceSession>>>>,
+}
+
+impl SessionManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Load (or return already-loaded) session for a model id.
+    pub fn get_or_load(&self, model_id: &str, path: &Path) -> Result<std::sync::Arc<Mutex<InferenceSession>>> {
+        let mut guard = self.sessions.lock().unwrap();
+        if let Some(s) = guard.get(model_id) {
+            return Ok(s.clone());
+        }
+        let session = std::sync::Arc::new(Mutex::new(InferenceSession::load(path)?));
+        guard.insert(model_id.to_string(), session.clone());
+        Ok(session)
+    }
+
+    /// Unload a model session (frees GPU/CPU memory held by ORT).
+    pub fn unload(&self, model_id: &str) -> bool {
+        let mut guard = self.sessions.lock().unwrap();
+        guard.remove(model_id).is_some()
+    }
+
+    pub fn loaded_models(&self) -> Vec<String> {
+        self.sessions.lock().unwrap().keys().cloned().collect()
+    }
+}
