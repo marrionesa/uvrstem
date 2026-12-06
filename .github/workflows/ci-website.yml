@@ -28,15 +28,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            website-uvrstem/package-lock.json
 
-      - name: Install frontend dependencies
+      - name: Install website dependencies
+        run: npm ci --prefix website-uvrstem
+
+      - name: Install app dependencies
         run: npm ci --prefix frontend
 
-      - name: Build frontend for GitHub Pages
+      - name: Build the landing page
+        run: npm run build --prefix website-uvrstem
+        env:
+          GITHUB_PAGES: "true"
+
+      - name: Build the web app under /app
         run: npm run build --prefix frontend
         env:
           GITHUB_PAGES: "true"
+
+      - name: Assemble Pages site
+        run: |
+          mkdir -p website-uvrstem/dist/app
+          cp -R frontend/dist/. website-uvrstem/dist/app/
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -44,7 +59,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: frontend/dist
+          path: website-uvrstem/dist
 
   deploy:
     name: Deploy to GitHub Pages

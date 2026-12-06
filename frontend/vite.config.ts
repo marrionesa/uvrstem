@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 // Tauri expects a fixed port during dev; fail instead of picking a random one.
 export default defineConfig({
-  base: process.env.GITHUB_PAGES === "true" ? "/uvrstem/" : "/",
+  base: process.env.GITHUB_PAGES === "true" ? "/uvrstem/app/" : "/",
   plugins: [react()],
   clearScreen: false,
   server: {
