@@ -100,6 +100,9 @@ export const api = {
     overlap?: number;
     exportFormat?: string;
     mp3Bitrate?: number;
+    useGpu?: boolean;
+    exportStems?: "both" | "vocals" | "instrumental";
+    sampleSeconds?: number | null;
   }) =>
     invoke<number>("submit_job", {
       args: {
@@ -110,6 +113,9 @@ export const api = {
         overlap: args.overlap ?? null,
         export_format: args.exportFormat ?? null,
         mp3_bitrate: args.mp3Bitrate ?? null,
+        use_gpu: args.useGpu ?? false,
+        export_stems: args.exportStems ?? "both",
+        sample_seconds: args.sampleSeconds ?? null,
       },
     }),
   cancelJob: (jobId: number) => invoke<boolean>("cancel_job", { jobId }),

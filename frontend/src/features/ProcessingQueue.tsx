@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { useI18n } from "../i18n";
 
@@ -5,7 +6,18 @@ export default function ProcessingQueue() {
   const jobs = useAppStore((s) => s.jobs);
   const history = useAppStore((s) => s.history);
   const { t } = useI18n();
+  const cancelJob = useAppStore((s) => s.cancelJob);
+  const [cancelError, setCancelError] = useState("");
   const entries = Object.values(jobs).sort((a, b) => b.jobId - a.jobId);
+
+  async function onCancel(jobId: number) {
+    setCancelError("");
+    try {
+      await cancelJob(jobId);
+    } catch (e) {
+      setCancelError(`${t("cancelError")} ${String(e)}`);
+    }
+  }
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -15,6 +27,8 @@ export default function ProcessingQueue() {
           {t("queueDescription")}
         </p>
       </header>
+
+      {cancelError && <div className="text-xs text-red-400">{cancelError}</div>}
 
       {entries.length === 0 ? (
         <div className="card text-center text-slate-500 py-10 text-sm">
@@ -42,6 +56,11 @@ export default function ProcessingQueue() {
                   {t(j.status === "running" ? "statusRunning" : j.status === "completed" ? "statusCompleted" : j.status === "failed" ? "statusFailed" : j.status === "cancelled" ? "statusCancelled" : "statusQueued")}
                 </span>
               </div>
+              {(j.status === "queued" || j.status === "running") && (
+                <button className="btn mt-3 border border-cyan-900/70 text-slate-200 hover:border-cyan-400" onClick={() => onCancel(j.jobId)}>
+                  {t("cancelJob")}
+                </button>
+              )}
               <div className="flex justify-between text-xs text-slate-400 mb-1">
                 <span>{j.stage || "—"}</span>
                 <span>{Math.round(j.fraction * 100)}%</span>

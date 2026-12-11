@@ -146,6 +146,20 @@ struct SubmitJobArgs {
     overlap: Option<f32>,
     export_format: Option<String>,
     mp3_bitrate: Option<u32>,
+    #[serde(default)]
+    use_gpu: bool,
+    #[serde(default)]
+    export_stems: ExportStemsChoice,
+    sample_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportStemsChoice {
+    #[default]
+    Both,
+    Vocals,
+    Instrumental,
 }
 
 #[tauri::command]
@@ -169,6 +183,7 @@ fn submit_job(
     // Session factory: load ONNX via ONNX Runtime when ready, otherwise fail honestly
     let model_path = entry.file.clone();
     let model_status = entry.status;
+    let use_gpu = args.use_gpu;
     let session_factory: uvr_stem_pipeline::jobs::SessionFactory = Arc::new(move |_id| {
         if model_status != ModelStatus::Ready {
             return Err(Error::Unsupported(format!(
@@ -176,7 +191,7 @@ fn submit_job(
                 model_status
             )));
         }
-        let mut session = InferenceSession::load(&model_path)?;
+        let mut session = InferenceSession::load_on_device(&model_path, use_gpu)?;
         // Wrap session.run into the packed-spec predict closure.
         // MDX ONNX input: 'input' [batch, 4, dim_f, frames]; output: same layout.
         let run = move |spec: &ndarray::Array4<f32>| -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
@@ -219,6 +234,13 @@ fn submit_job(
             _ => uvr_stem_pipeline::jobs::ExportFormatChoice::Wav,
         },
         mp3_bitrate: args.mp3_bitrate.unwrap_or(320),
+        use_gpu: args.use_gpu,
+        export_stems: match args.export_stems {
+            ExportStemsChoice::Both => uvr_stem_pipeline::jobs::ExportStems::Both,
+            ExportStemsChoice::Vocals => uvr_stem_pipeline::jobs::ExportStems::Vocals,
+            ExportStemsChoice::Instrumental => uvr_stem_pipeline::jobs::ExportStems::Instrumental,
+        },
+        sample_seconds: args.sample_seconds,
     };
     Ok(state
         .queue

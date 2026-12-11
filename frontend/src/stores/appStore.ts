@@ -43,6 +43,7 @@ interface AppState {
   jobs: Record<number, QueueItem>;
   startEventStream: () => Promise<void>;
   eventsBound: boolean;
+  cancelJob: (jobId: number) => Promise<void>;
 
   // History of completed outputs
   history: { jobId: number; stem: string; path: string; at: string }[];
@@ -88,6 +89,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   jobs: {},
   eventsBound: false,
   history: [],
+  cancelJob: async (jobId) => {
+    await api.cancelJob(jobId);
+  },
   startEventStream: async () => {
     if (get().eventsBound) return;
     set({ eventsBound: true });

@@ -46,6 +46,12 @@ pub struct JobRequest {
     pub overlap: f32,
     pub export_format: ExportFormatChoice,
     pub mp3_bitrate: u32,
+    /// Run inference on the CUDA execution provider instead of the CPU.
+    pub use_gpu: bool,
+    /// Which of the two stems are written to disk.
+    pub export_stems: ExportStems,
+    /// When set, only the first N seconds of the input are processed.
+    pub sample_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -53,6 +59,13 @@ pub enum ExportFormatChoice {
     Wav,
     Flac,
     Mp3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ExportStems {
+    Both,
+    Vocals,
+    Instrumental,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -207,6 +220,14 @@ fn run_job(
         Array2::from_shape_vec((2, res.num_frames()), res.to_interleaved())
             .map_err(|e| Error::Pipeline(format!("mix shape: {e}")))?
     };
+    // Sample mode: keep only the leading seconds of the mix.
+    let mix = match request.sample_seconds {
+        Some(seconds) => {
+            let frames = (seconds as usize).saturating_mul(44100).min(mix.ncols());
+            mix.slice(ndarray::s![.., ..frames]).to_owned()
+        }
+        None => mix,
+    };
 
     // 3. Model params + session
     check_cancel(cancel)?;
@@ -270,7 +291,13 @@ fn run_job(
         ExportFormatChoice::Mp3 => ExportFormat::Mp3,
     };
 
-    for (stem_name, data) in [("Vocals", source_vec), ("Instrumental", secondary_vec)] {
+    let selected: Vec<(&str, Vec<f32>)> = match request.export_stems {
+        ExportStems::Both => vec![("Vocals", source_vec), ("Instrumental", secondary_vec)],
+        ExportStems::Vocals => vec![("Vocals", source_vec)],
+        ExportStems::Instrumental => vec![("Instrumental", secondary_vec)],
+    };
+
+    for (stem_name, data) in selected {
         let wav_path = out_dir.join(format!("{base}_({stem_name}).wav"));
         let audio = uvr_stem_audio::decode::DecodedAudio {
             sample_rate: 44100,
