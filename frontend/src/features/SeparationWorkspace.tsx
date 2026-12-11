@@ -4,6 +4,8 @@ import { api, openExternalUrl, pickDirectory, pickFile } from "../services/tauri
 import { useI18n } from "../i18n";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
+/** Length of the input processed when sample mode is enabled. */
+const SAMPLE_SECONDS = 30;
 
 export default function SeparationWorkspace() {
   const models = useAppStore((s) => s.models);
@@ -18,6 +20,12 @@ export default function SeparationWorkspace() {
   const [overlap, setOverlap] = useState(0.25);
   const [format, setFormat] = useState<"wav" | "flac" | "mp3">("wav");
   const [bitrate, setBitrate] = useState(320);
+  const [useGpu, setUseGpu] = useState(false);
+  const [vocalsOnly, setVocalsOnly] = useState(false);
+  const [instrumentalOnly, setInstrumentalOnly] = useState(false);
+  const [sampleMode, setSampleMode] = useState(false);
+  // GPU inference needs a CUDA provider reported as available by the backend.
+  const gpuAvailable = useAppStore((s) => s.providers.some((p) => p.kind === "cuda" && p.available));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [lastJobId, setLastJobId] = useState<number | null>(null);
@@ -49,9 +57,16 @@ export default function SeparationWorkspace() {
     if (!inputPath) return setError(t("inputError"));
     if (!outputDir) return setError(t("outputError"));
     if (!modelId) return setError(t("modelError"));
+    if (vocalsOnly && instrumentalOnly) return setError(t("bothStemsError"));
+    if (useGpu && !gpuAvailable) return setError(t("gpuUnavailable"));
     setBusy(true);
     try {
-      const id = await api.submitJob({ inputPath, outputDir, modelId, segmentSize, overlap, exportFormat: format, mp3Bitrate: bitrate });
+      const id = await api.submitJob({
+        inputPath, outputDir, modelId, segmentSize, overlap, exportFormat: format, mp3Bitrate: bitrate,
+        useGpu,
+        exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
+        sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
+      });
       setLastJobId(id);
     } catch (e) {
       setError(String(e));
@@ -125,10 +140,12 @@ export default function SeparationWorkspace() {
           {readyModels.length === 0 && <button className="empty-model-hint" onClick={() => setSection("models")}>{t("downloadToStart")}</button>}
         </div>
         <div className="quick-options">
-          <label><input type="checkbox" defaultChecked /> {t("gpuConversion")}</label>
-          <label><input type="checkbox" /> {t("vocalsOnly")}</label>
-          <label><input type="checkbox" /> {t("instrumentalOnly")}</label>
-          <label><input type="checkbox" /> {t("sampleMode")}</label>
+          <label title={gpuAvailable ? undefined : t("gpuUnavailable")}>
+            <input type="checkbox" checked={useGpu} disabled={!gpuAvailable} onChange={(e) => setUseGpu(e.target.checked)} /> {t("gpuConversion")}
+          </label>
+          <label><input type="checkbox" checked={vocalsOnly} onChange={(e) => { setVocalsOnly(e.target.checked); if (e.target.checked) setInstrumentalOnly(false); }} /> {t("vocalsOnly")}</label>
+          <label><input type="checkbox" checked={instrumentalOnly} onChange={(e) => { setInstrumentalOnly(e.target.checked); if (e.target.checked) setVocalsOnly(false); }} /> {t("instrumentalOnly")}</label>
+          <label><input type="checkbox" checked={sampleMode} onChange={(e) => setSampleMode(e.target.checked)} /> {t("sampleMode")}</label>
         </div>
         <div className="saved-settings">
           <label htmlFor="saved-settings">{t("savedSettings")}</label>

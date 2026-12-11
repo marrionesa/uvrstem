@@ -36,7 +36,15 @@ unsafe impl Send for InferenceSession {}
 unsafe impl Sync for InferenceSession {}
 
 impl InferenceSession {
+    /// Load a model on the CPU execution provider.
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_on_device(path, false)
+    }
+
+    /// Load a model, requesting the CUDA execution provider when `use_gpu` is set.
+    /// A GPU request fails loudly (instead of silently falling back to the CPU)
+    /// when this build or machine cannot provide CUDA.
+    pub fn load_on_device(path: &Path, use_gpu: bool) -> Result<Self> {
         let env = environment()?;
         let mut builder =
             Session::builder(env).map_err(|e| Error::Inference(format!("session builder: {e}")))?;
@@ -50,6 +58,23 @@ impl InferenceSession {
                     .unwrap_or(4),
             )
             .map_err(|e| Error::Inference(format!("threads: {e}")))?;
+
+        if use_gpu {
+            #[cfg(feature = "cuda")]
+            {
+                let cuda = ort::ep::CUDA::default().build().error_on_failure();
+                builder = builder
+                    .with_execution_providers([cuda])
+                    .map_err(|e| Error::Inference(format!("cuda provider: {e}")))?;
+            }
+            #[cfg(not(feature = "cuda"))]
+            {
+                return Err(Error::Unsupported(
+                    "GPU inference requested, but this build has no CUDA support (CPU-only binary)"
+                        .into(),
+                ));
+            }
+        }
 
         let session = builder
             .commit_from_file(path)
