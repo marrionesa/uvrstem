@@ -87,6 +87,10 @@ body,
 .file-label, .browse-button { @apply h-9 rounded border border-cyan-900/80 bg-[#091320] text-sm text-slate-200 hover:border-cyan-500; }
 .file-value { @apply flex h-9 min-w-0 items-center overflow-hidden text-ellipsis whitespace-nowrap rounded border border-cyan-900/80 bg-[#091320] px-3 text-xs text-slate-400; }
 .browse-button { @apply text-base; }
+.selected-inputs { @apply flex flex-wrap gap-1; }
+.selected-inputs li { @apply flex min-w-0 max-w-full items-center gap-1 rounded border border-cyan-900/60 bg-[#091320] px-2 py-1 text-[10px] text-slate-400; }
+.selected-inputs li span { @apply max-w-[220px] truncate; }
+.selected-inputs li button { @apply text-sm leading-none text-slate-500 hover:text-red-300; }
 .format-row { @apply flex justify-end gap-4 py-2 pr-11 text-xs text-slate-200; }
 .format-row label { @apply flex items-center gap-1; }
 .format-row input { accent-color: var(--brand-cyan); }
@@ -96,6 +100,10 @@ body,
 .compact-settings select, .model-select-row select, .saved-settings select, .bitrate-row select { @apply h-9 w-full rounded border border-cyan-900/80 bg-[#091320] px-2 text-sm text-slate-200 focus:border-cyan-400 focus:outline-none; }
 .compact-model-options { @apply mt-4 grid grid-cols-[1.2fr_1.1fr_1fr] items-end gap-3; }
 .model-choice > label, .saved-settings > label { @apply text-left; }
+.saved-settings { @apply grid gap-2; }
+.preset-actions { @apply grid grid-cols-2 gap-1; }
+.preset-actions input { @apply col-span-2 h-8 min-w-0 rounded border border-cyan-900/80 bg-[#091320] px-2 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none; }
+.preset-actions button { @apply h-8 min-w-0 rounded border border-cyan-900/80 bg-[#091320] px-1 text-[10px] text-slate-200 hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-45; }
 .model-select-row { @apply flex gap-1; }
 .model-select-row button { @apply w-9 shrink-0 rounded border border-cyan-900 bg-[#091320] text-lg text-slate-300 hover:border-cyan-400; }
 .quick-options { @apply flex flex-col gap-1 text-sm text-slate-200; }
