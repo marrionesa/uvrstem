@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { api, openExternalUrl, pickDirectory, pickFile } from "../services/tauri";
 import { useI18n } from "../i18n";
@@ -6,6 +6,102 @@ import { useI18n } from "../i18n";
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
 /** Length of the input processed when sample mode is enabled. */
 const SAMPLE_SECONDS = 30;
+const SETTINGS_STORAGE_KEY = "uvr-stem-processing-settings";
+
+type ExportFormat = "wav" | "flac" | "mp3";
+
+interface ProcessingPreferences {
+  outputDir: string;
+  format: ExportFormat;
+  segmentSize: number;
+  overlap: number;
+  bitrate: number;
+  modelId: string;
+}
+
+interface ProcessingPreset {
+  id: string;
+  name: string;
+  preferences: ProcessingPreferences;
+}
+
+interface StoredProcessingData {
+  preferences: ProcessingPreferences;
+  presets: ProcessingPreset[];
+  selectedPresetId: string;
+}
+
+const DEFAULT_PREFERENCES: ProcessingPreferences = {
+  outputDir: "",
+  format: "wav",
+  segmentSize: 256,
+  overlap: 0.25,
+  bitrate: 320,
+  modelId: "",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isProcessingPreferences(value: unknown): value is ProcessingPreferences {
+  return isRecord(value)
+    && typeof value.outputDir === "string"
+    && (value.format === "wav" || value.format === "flac" || value.format === "mp3")
+    && typeof value.segmentSize === "number"
+    && [128, 256, 384, 512, 768, 1024].includes(value.segmentSize)
+    && typeof value.overlap === "number"
+    && [0, 0.25, 0.5, 0.75].includes(value.overlap)
+    && typeof value.bitrate === "number"
+    && [128, 192, 256, 320].includes(value.bitrate)
+    && typeof value.modelId === "string";
+}
+
+function isProcessingPreset(value: unknown): value is ProcessingPreset {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.name === "string"
+    && isProcessingPreferences(value.preferences);
+}
+
+function loadProcessingData(): { data: StoredProcessingData; error: string } {
+  const defaults: StoredProcessingData = {
+    preferences: { ...DEFAULT_PREFERENCES },
+    presets: [],
+    selectedPresetId: "",
+  };
+  try {
+    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { data: defaults, error: "" };
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)
+      || !isProcessingPreferences(parsed.preferences)
+      || !Array.isArray(parsed.presets)
+      || !parsed.presets.every(isProcessingPreset)
+      || typeof parsed.selectedPresetId !== "string") {
+      throw new Error("Los ajustes guardados tienen un formato no válido.");
+    }
+
+    const presets = parsed.presets.filter(isProcessingPreset);
+    const selectedPresetId = presets.some((preset) => preset.id === parsed.selectedPresetId)
+      ? parsed.selectedPresetId
+      : "";
+    return {
+      data: {
+        preferences: parsed.preferences,
+        presets,
+        selectedPresetId,
+      },
+      error: "",
+    };
+  } catch (error) {
+    return {
+      data: defaults,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
 
 export default function SeparationWorkspace() {
   const models = useAppStore((s) => s.models);
@@ -13,13 +109,13 @@ export default function SeparationWorkspace() {
   const setSection = useAppStore((s) => s.setSection);
   const { t } = useI18n();
   const [inputPath, setInputPath] = useState("");
-  const [outputDir, setOutputDir] = useState("");
   const readyModels = models.filter((m) => m.status === "ready");
-  const [modelId, setModelId] = useState("");
-  const [segmentSize, setSegmentSize] = useState(256);
-  const [overlap, setOverlap] = useState(0.25);
-  const [format, setFormat] = useState<"wav" | "flac" | "mp3">("wav");
-  const [bitrate, setBitrate] = useState(320);
+  const [initialProcessingData] = useState(loadProcessingData);
+  const [storedData, setStoredData] = useState(initialProcessingData.data);
+  const [storageError, setStorageError] = useState(initialProcessingData.error);
+  const skipInitialSave = useRef(true);
+  const { preferences, presets, selectedPresetId } = storedData;
+  const [presetName, setPresetName] = useState("");
   const [useGpu, setUseGpu] = useState(false);
   const [vocalsOnly, setVocalsOnly] = useState(false);
   const [instrumentalOnly, setInstrumentalOnly] = useState(false);
@@ -31,6 +127,29 @@ export default function SeparationWorkspace() {
   const [lastJobId, setLastJobId] = useState<number | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<"header" | "settings" | null>(null);
   const lastJob = lastJobId === null ? null : jobs[lastJobId];
+
+  useEffect(() => {
+    if (skipInitialSave.current) {
+      skipInitialSave.current = false;
+      return;
+    }
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(storedData));
+      setStorageError("");
+    } catch (error) {
+      setStorageError(error instanceof Error ? error.message : String(error));
+    }
+  }, [storedData]);
+
+  function updatePreference<K extends keyof ProcessingPreferences>(
+    key: K,
+    value: ProcessingPreferences[K],
+  ) {
+    setStoredData((current) => ({
+      ...current,
+      preferences: { ...current.preferences, [key]: value },
+    }));
+  }
 
   async function chooseInput() {
     setError("");
@@ -46,7 +165,7 @@ export default function SeparationWorkspace() {
     setError("");
     try {
       const path = await pickDirectory(t("chooseOutput"));
-      if (path) setOutputDir(path);
+      if (path) updatePreference("outputDir", path);
     } catch (e) {
       setError(`${t("outputDialogError")} ${String(e)}`);
     }
@@ -55,14 +174,22 @@ export default function SeparationWorkspace() {
   async function start() {
     setError("");
     if (!inputPath) return setError(t("inputError"));
-    if (!outputDir) return setError(t("outputError"));
-    if (!modelId) return setError(t("modelError"));
+    if (!preferences.outputDir) return setError(t("outputError"));
+    if (!preferences.modelId || !readyModels.some((model) => model.id === preferences.modelId)) {
+      return setError(t("modelError"));
+    }
     if (vocalsOnly && instrumentalOnly) return setError(t("bothStemsError"));
     if (useGpu && !gpuAvailable) return setError(t("gpuUnavailable"));
     setBusy(true);
     try {
       const id = await api.submitJob({
-        inputPath, outputDir, modelId, segmentSize, overlap, exportFormat: format, mp3Bitrate: bitrate,
+        inputPath,
+        outputDir: preferences.outputDir,
+        modelId: preferences.modelId,
+        segmentSize: preferences.segmentSize,
+        overlap: preferences.overlap,
+        exportFormat: preferences.format,
+        mp3Bitrate: preferences.bitrate,
         useGpu,
         exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
         sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
@@ -73,6 +200,48 @@ export default function SeparationWorkspace() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function savePreset() {
+    const name = presetName.trim();
+    if (!name) return;
+    if (presets.some((preset) => preset.name.toLowerCase() === name.toLowerCase())) {
+      setError(t("presetExists"));
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    setStoredData((current) => ({
+      ...current,
+      presets: [...current.presets, { id, name, preferences: { ...current.preferences } }],
+      selectedPresetId: id,
+    }));
+    setPresetName("");
+    setError("");
+  }
+
+  function selectPreset(id: string) {
+    setError("");
+    if (!id) {
+      setStoredData((current) => ({ ...current, selectedPresetId: "" }));
+      return;
+    }
+    const preset = presets.find((item) => item.id === id);
+    if (!preset) return;
+    setStoredData((current) => ({
+      ...current,
+      preferences: { ...preset.preferences },
+      selectedPresetId: id,
+    }));
+  }
+
+  function deleteSelectedPreset() {
+    setStoredData((current) => ({
+      ...current,
+      presets: current.presets.filter((preset) => preset.id !== current.selectedPresetId),
+      selectedPresetId: "",
+    }));
+    setError("");
   }
 
   return (
@@ -106,23 +275,23 @@ export default function SeparationWorkspace() {
         </div>
         <div className="file-row">
           <button className="file-label" onClick={chooseOutput}>{t("selectOutput")}</button>
-          <div className="file-value" title={outputDir}>{outputDir || t("chooseDestination")}</div>
+          <div className="file-value" title={preferences.outputDir}>{preferences.outputDir || t("chooseDestination")}</div>
           <button className="browse-button" onClick={chooseOutput} aria-label={t("browseFolder")}>▰</button>
         </div>
       </section>
 
       <div className="format-row" role="radiogroup" aria-label={t("outputFormat")}>
         {(["wav", "flac", "mp3"] as const).map((value) => <label key={value}>
-          <input type="radio" name="format" checked={format === value} onChange={() => setFormat(value)} /> {value.toUpperCase()}
+          <input type="radio" name="format" checked={preferences.format === value} onChange={() => updatePreference("format", value)} /> {value.toUpperCase()}
         </label>)}
       </div>
 
       <section className="compact-settings">
         <label><span>{t("processingMethod")}</span><select value="MDX-Net" disabled><option>MDX-Net</option></select></label>
-        <label><span>{t("chunkSize")}</span><select value={segmentSize} onChange={(e) => setSegmentSize(Number(e.target.value))}>
+        <label><span>{t("chunkSize")}</span><select value={preferences.segmentSize} onChange={(e) => updatePreference("segmentSize", Number(e.target.value))}>
           {[128, 256, 384, 512, 768, 1024].map((n) => <option key={n} value={n}>{n}</option>)}
         </select></label>
-        <label><span>{t("overlapLabel")}</span><select value={overlap} onChange={(e) => setOverlap(Number(e.target.value))}>
+        <label><span>{t("overlapLabel")}</span><select value={preferences.overlap} onChange={(e) => updatePreference("overlap", Number(e.target.value))}>
           <option value={0}>0</option><option value={0.25}>0.25</option><option value={0.5}>0.50</option><option value={0.75}>0.75</option>
         </select></label>
       </section>
@@ -131,7 +300,7 @@ export default function SeparationWorkspace() {
         <div className="model-choice">
           <label htmlFor="model-select">{t("modelLabel")}</label>
           <div className="model-select-row">
-            <select id="model-select" value={modelId} onChange={(e) => setModelId(e.target.value)}>
+            <select id="model-select" value={preferences.modelId} onChange={(e) => updatePreference("modelId", e.target.value)}>
               <option value="">{t("selectModel")}</option>
               {readyModels.map((model) => <option key={model.id} value={model.id}>{model.display_name}</option>)}
             </select>
@@ -149,11 +318,27 @@ export default function SeparationWorkspace() {
         </div>
         <div className="saved-settings">
           <label htmlFor="saved-settings">{t("savedSettings")}</label>
-          <select id="saved-settings" defaultValue=""><option value="">{t("chooseOption")}</option><option>{t("defaultOption")}</option></select>
+          <select id="saved-settings" value={selectedPresetId} onChange={(event) => selectPreset(event.target.value)}>
+            <option value="">{t("chooseOption")}</option>
+            {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+          </select>
+          <div className="preset-actions">
+            <input
+              aria-label={t("presetName")}
+              placeholder={t("presetName")}
+              value={presetName}
+              onChange={(event) => setPresetName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") savePreset();
+              }}
+            />
+            <button type="button" onClick={savePreset} disabled={!presetName.trim()}>{t("savePreset")}</button>
+            <button type="button" onClick={deleteSelectedPreset} disabled={!selectedPresetId}>{t("deletePreset")}</button>
+          </div>
         </div>
       </section>
 
-      {format === "mp3" && <div className="bitrate-row"><label>{t("mp3Quality")}</label><select value={bitrate} onChange={(e) => setBitrate(Number(e.target.value))}>{[128, 192, 256, 320].map((n) => <option key={n}>{n}</option>)}</select> kbps</div>}
+      {preferences.format === "mp3" && <div className="bitrate-row"><label>{t("mp3Quality")}</label><select value={preferences.bitrate} onChange={(e) => updatePreference("bitrate", Number(e.target.value))}>{[128, 192, 256, 320].map((n) => <option key={n}>{n}</option>)}</select> kbps</div>}
 
       <div className="start-row">
         <div className="settings-anchor">
@@ -169,11 +354,12 @@ export default function SeparationWorkspace() {
             </nav>
           </>}
         </div>
-        <button className="start-button" onClick={start} disabled={busy || !inputPath || !outputDir || !modelId}>{busy ? t("processing") : t("startProcessing")}</button>
+        <button className="start-button" onClick={start} disabled={busy || !inputPath || !preferences.outputDir || !preferences.modelId}>{busy ? t("processing") : t("startProcessing")}</button>
         <button className="utility-button" onClick={() => setSection("queue")} title={t("viewQueue")}>■</button>
       </div>
 
       {error && <div className="compact-error">{error}</div>}
+      {storageError && <div role="alert" className="compact-error">{t("settingsStorageError")} {storageError}</div>}
       {lastJob && <button className="job-status" onClick={() => setSection("queue")}>
         <span>{lastJob.stage || lastJob.status} · {Math.round(lastJob.fraction * 100)}%</span>
         <span className="job-progress"><i style={{ width: `${lastJob.fraction * 100}%` }} /></span>
