@@ -81,6 +81,19 @@ export interface JobStatus {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
 }
 
+export interface SubmitJobArgs {
+  inputPath: string;
+  outputDir: string;
+  modelId: string;
+  segmentSize?: number;
+  overlap?: number;
+  exportFormat?: string;
+  mp3Bitrate?: number;
+  useGpu?: boolean;
+  exportStems?: "both" | "vocals" | "instrumental";
+  sampleSeconds?: number | null;
+}
+
 export const api = {
   detectProviders: () => invoke<ProviderInfo[]>("detect_providers"),
   listModels: () => invoke<ModelEntry[]>("list_models"),
@@ -92,18 +105,7 @@ export const api = {
     invoke<ModelEntry>("import_model", { path, displayName: displayName ?? null }),
   removeModel: (id: string) => invoke<boolean>("remove_model", { id }),
   hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
-  submitJob: (args: {
-    inputPath: string;
-    outputDir: string;
-    modelId: string;
-    segmentSize?: number;
-    overlap?: number;
-    exportFormat?: string;
-    mp3Bitrate?: number;
-    useGpu?: boolean;
-    exportStems?: "both" | "vocals" | "instrumental";
-    sampleSeconds?: number | null;
-  }) =>
+  submitJob: (args: SubmitJobArgs) =>
     invoke<number>("submit_job", {
       args: {
         input_path: args.inputPath,
@@ -129,6 +131,22 @@ export async function pickFile(title: string, extensions: string[]): Promise<str
   const { open } = await import("@tauri-apps/plugin-dialog");
   const result = await open({ multiple: false, title, filters: [{ name: "audio", extensions }] });
   return typeof result === "string" ? result : null;
+}
+
+export async function pickFiles(title: string, extensions: string[]): Promise<string[]> {
+  if (!isTauri()) return [];
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const result = await open({ multiple: true, title, filters: [{ name: "audio", extensions }] });
+  if (Array.isArray(result)) return result;
+  return typeof result === "string" ? [result] : [];
+}
+
+export async function listenFileDrops(handler: (paths: string[]) => void): Promise<() => void> {
+  if (!isTauri()) return () => undefined;
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type === "drop") handler(event.payload.paths);
+  });
 }
 
 export async function pickDirectory(title: string): Promise<string | null> {

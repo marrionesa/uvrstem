@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, JobEvent, ModelEntry, ProviderInfo } from "../services/tauri";
+import { api, JobEvent, ModelEntry, ProviderInfo, SubmitJobArgs } from "../services/tauri";
 
 export interface QueueItem {
   jobId: number;
@@ -41,6 +41,9 @@ interface AppState {
 
   // Jobs
   jobs: Record<number, QueueItem>;
+  jobRequests: Record<number, SubmitJobArgs>;
+  submitJob: (request: SubmitJobArgs) => Promise<number>;
+  retryJob: (jobId: number) => Promise<void>;
   startEventStream: () => Promise<void>;
   eventsBound: boolean;
   cancelJob: (jobId: number) => Promise<void>;
@@ -87,8 +90,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   jobs: {},
+  jobRequests: {},
   eventsBound: false,
   history: [],
+  submitJob: async (request) => {
+    const jobId = await api.submitJob(request);
+    set((state) => ({
+      jobRequests: { ...state.jobRequests, [jobId]: request },
+    }));
+    return jobId;
+  },
+  retryJob: async (jobId) => {
+    const request = get().jobRequests[jobId];
+    if (!request) throw new Error("The original job request is no longer available.");
+    await get().submitJob(request);
+  },
   cancelJob: async (jobId) => {
     await api.cancelJob(jobId);
   },

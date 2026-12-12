@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../stores/appStore";
-import { api, openExternalUrl, pickDirectory, pickFile } from "../services/tauri";
+import { listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from "../services/tauri";
 import { useI18n } from "../i18n";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
@@ -39,6 +39,16 @@ const DEFAULT_PREFERENCES: ProcessingPreferences = {
   bitrate: 320,
   modelId: "",
 };
+
+function isSupportedAudioPath(path: string): boolean {
+  const fileName = path.split(/[\\/]/).pop() ?? "";
+  const extension = fileName.split(".").pop()?.toLowerCase();
+  return extension !== undefined && AUDIO_EXTS.includes(extension);
+}
+
+function fileNameFromPath(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -106,9 +116,10 @@ function loadProcessingData(): { data: StoredProcessingData; error: string } {
 export default function SeparationWorkspace() {
   const models = useAppStore((s) => s.models);
   const jobs = useAppStore((s) => s.jobs);
+  const submitJob = useAppStore((s) => s.submitJob);
   const setSection = useAppStore((s) => s.setSection);
   const { t } = useI18n();
-  const [inputPath, setInputPath] = useState("");
+  const [inputPaths, setInputPaths] = useState<string[]>([]);
   const readyModels = models.filter((m) => m.status === "ready");
   const [initialProcessingData] = useState(loadProcessingData);
   const [storedData, setStoredData] = useState(initialProcessingData.data);
@@ -128,6 +139,19 @@ export default function SeparationWorkspace() {
   const [menuAnchor, setMenuAnchor] = useState<"header" | "settings" | null>(null);
   const lastJob = lastJobId === null ? null : jobs[lastJobId];
 
+  function addInputPaths(paths: string[]) {
+    const supportedPaths = paths.filter(isSupportedAudioPath);
+    const unsupportedCount = paths.length - supportedPaths.length;
+    if (supportedPaths.length > 0) {
+      setInputPaths((current) => Array.from(new Set([...current, ...supportedPaths])));
+    }
+    if (unsupportedCount > 0) {
+      setError(`${t("unsupportedAudioFiles")} (${unsupportedCount})`);
+    } else if (supportedPaths.length > 0) {
+      setError("");
+    }
+  }
+
   useEffect(() => {
     if (skipInitialSave.current) {
       skipInitialSave.current = false;
@@ -140,6 +164,23 @@ export default function SeparationWorkspace() {
       setStorageError(error instanceof Error ? error.message : String(error));
     }
   }, [storedData]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listenFileDrops(addInputPaths)
+      .then((cleanup) => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch((cause) => {
+        if (!disposed) setError(`${t("dropInputError")} ${String(cause)}`);
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [t]);
 
   function updatePreference<K extends keyof ProcessingPreferences>(
     key: K,
@@ -154,8 +195,8 @@ export default function SeparationWorkspace() {
   async function chooseInput() {
     setError("");
     try {
-      const path = await pickFile(t("selectInput"), AUDIO_EXTS);
-      if (path) setInputPath(path);
+      const paths = await pickFiles(t("selectInput"), AUDIO_EXTS);
+      addInputPaths(paths);
     } catch (e) {
       setError(`${t("inputDialogError")} ${String(e)}`);
     }
@@ -173,7 +214,7 @@ export default function SeparationWorkspace() {
 
   async function start() {
     setError("");
-    if (!inputPath) return setError(t("inputError"));
+    if (inputPaths.length === 0) return setError(t("inputError"));
     if (!preferences.outputDir) return setError(t("outputError"));
     if (!preferences.modelId || !readyModels.some((model) => model.id === preferences.modelId)) {
       return setError(t("modelError"));
@@ -181,22 +222,34 @@ export default function SeparationWorkspace() {
     if (vocalsOnly && instrumentalOnly) return setError(t("bothStemsError"));
     if (useGpu && !gpuAvailable) return setError(t("gpuUnavailable"));
     setBusy(true);
+    const submittedPaths = new Set<string>();
+    const submissionErrors: string[] = [];
+    let latestJobId: number | null = null;
     try {
-      const id = await api.submitJob({
-        inputPath,
-        outputDir: preferences.outputDir,
-        modelId: preferences.modelId,
-        segmentSize: preferences.segmentSize,
-        overlap: preferences.overlap,
-        exportFormat: preferences.format,
-        mp3Bitrate: preferences.bitrate,
-        useGpu,
-        exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
-        sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
-      });
-      setLastJobId(id);
-    } catch (e) {
-      setError(String(e));
+      for (const inputPath of inputPaths) {
+        try {
+          latestJobId = await submitJob({
+            inputPath,
+            outputDir: preferences.outputDir,
+            modelId: preferences.modelId,
+            segmentSize: preferences.segmentSize,
+            overlap: preferences.overlap,
+            exportFormat: preferences.format,
+            mp3Bitrate: preferences.bitrate,
+            useGpu,
+            exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
+            sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
+          });
+          submittedPaths.add(inputPath);
+        } catch (cause) {
+          submissionErrors.push(`${fileNameFromPath(inputPath)}: ${String(cause)}`);
+        }
+      }
+      if (latestJobId !== null) setLastJobId(latestJobId);
+      setInputPaths((current) => current.filter((path) => !submittedPaths.has(path)));
+      setError(submissionErrors.length > 0
+        ? `${t("queueSubmissionError")} ${submissionErrors.join("; ")}`
+        : "");
     } finally {
       setBusy(false);
     }
@@ -270,9 +323,32 @@ export default function SeparationWorkspace() {
       <section className="compact-file-list">
         <div className="file-row">
           <button className="file-label" onClick={chooseInput}>{t("selectInput")}</button>
-          <div className="file-value" title={inputPath}>{inputPath || t("chooseAudio")}</div>
+          <div
+            className="file-value"
+            title={inputPaths.length > 0 ? inputPaths.join("\n") : t("chooseAudio")}
+          >
+            {inputPaths.length > 1
+              ? `${inputPaths.length} ${t("audioFilesSelected")}`
+              : inputPaths[0] || t("chooseAudio")}
+          </div>
           <button className="browse-button" onClick={chooseInput} aria-label={t("browseFile")}>▰</button>
         </div>
+        {inputPaths.length > 0 && (
+          <ul className="selected-inputs">
+            {inputPaths.map((path) => (
+              <li key={path} title={path}>
+                <span>{fileNameFromPath(path)}</span>
+                <button
+                  type="button"
+                  aria-label={`${t("removeInputFile")} ${fileNameFromPath(path)}`}
+                  onClick={() => setInputPaths((current) => current.filter((item) => item !== path))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="file-row">
           <button className="file-label" onClick={chooseOutput}>{t("selectOutput")}</button>
           <div className="file-value" title={preferences.outputDir}>{preferences.outputDir || t("chooseDestination")}</div>
@@ -354,7 +430,7 @@ export default function SeparationWorkspace() {
             </nav>
           </>}
         </div>
-        <button className="start-button" onClick={start} disabled={busy || !inputPath || !preferences.outputDir || !preferences.modelId}>{busy ? t("processing") : t("startProcessing")}</button>
+        <button className="start-button" onClick={start} disabled={busy || inputPaths.length === 0 || !preferences.outputDir || !preferences.modelId}>{busy ? t("processing") : t("startProcessing")}</button>
         <button className="utility-button" onClick={() => setSection("queue")} title={t("viewQueue")}>■</button>
       </div>
 
