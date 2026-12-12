@@ -91,6 +91,19 @@ jobs:
       - name: Check Rust workspace
         run: cargo check --workspace
 
+      - name: Download runtime-tested model fixture
+        run: |
+          mkdir -p models/downloaded
+          model_path=models/downloaded/UVR-MDX-NET-Voc_FT.onnx
+          curl --fail --location --retry 3 \
+            https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx \
+            --output "$model_path"
+          actual_size="$(wc -c < "$model_path")"
+          if [ "$actual_size" -ne 66762490 ]; then
+            echo "Unexpected model size: expected 66762490 bytes, received $actual_size." >&2
+            exit 1
+          fi
+
       - name: Test Rust workspace
         run: cargo test --workspace
 

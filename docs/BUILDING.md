@@ -40,7 +40,7 @@ cargo check --workspace
 cargo test --workspace
 ```
 
-The ONNX integration checks require the optional local model asset `models/downloaded/UVR-MDX-NET-Voc_FT.onnx`; without it, those checks exit early. See [Development](DEVELOPMENT.md) for what the test suite covers.
+The ONNX integration checks require `models/downloaded/UVR-MDX-NET-Voc_FT.onnx`; without it, local runs skip those checks. CI downloads this upstream model temporarily, verifies its expected size, and runs the ONNX compatibility tests. Model weights are not added to the repository or release artifacts. See [Models and compatibility](MODELS.md) and [Development](DEVELOPMENT.md) for the catalog status and test coverage.
 
 The Tauri config lists Linux deb/AppImage, Windows NSIS, and macOS DMG bundle targets. The current desktop release workflow builds Linux and Windows; macOS is planned for a later release. Create a local bundle with:
 

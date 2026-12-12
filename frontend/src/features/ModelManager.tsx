@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "../stores/appStore";
-import { api, DownloadableModel, ModelDownloadProgress, pickFile } from "../services/tauri";
+import { api, DownloadableModel, ModelDownloadProgress, openExternalUrl, pickFile } from "../services/tauri";
 import { useI18n } from "../i18n";
 
 const ARCH_INFO: Record<string, string> = {
@@ -114,8 +114,49 @@ export default function ModelManager() {
             return <article key={model.id} className="card flex items-center justify-between gap-4">
               <div>
                 <h3 className="font-medium">{model.display_name}</h3>
-                <p className="text-sm text-slate-400 mt-1">{model.description}</p>
-                <p className="text-xs text-slate-500 mt-1">{model.arch.toUpperCase()} · {model.primary_stem}</p>
+                <p className="text-sm text-slate-400 mt-1">{model.intended_use}</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {model.arch.toUpperCase()} · {model.primary_stem} · {t("expectedSize")}: {fmtSize(model.expected_size_bytes)}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {installed ? t("downloaded") : t("notDownloaded")}
+                  </span>
+                  <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {model.parameter_compatible ? t("parameterCompatible") : t("notParameterCompatible")}
+                  </span>
+                  <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {model.runtime_tested ? t("runtimeTested") : t("notRuntimeTested")}
+                  </span>
+                  <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
+                    {model.quality_evaluated ? t("qualityEvaluated") : t("notQualityEvaluated")}
+                  </span>
+                </div>
+                <details className="mt-2 text-xs text-slate-500">
+                  <summary className="cursor-pointer hover:text-slate-300">{t("provenanceDetails")}</summary>
+                  <div className="mt-2 space-y-1">
+                    <p>
+                      {t("upstreamSource")}:{" "}
+                      <a
+                        href={model.source_url}
+                        className="text-cyan-400 hover:underline"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void openExternalUrl(model.source_url).catch((cause) => setError(String(cause)));
+                        }}
+                      >
+                        {t("viewSource")}
+                      </a>
+                    </p>
+                    <p>{t("licenseNotes")}: {model.license}</p>
+                    <p>{model.usage_notes}</p>
+                    <p>
+                      {model.trusted_sha256
+                        ? `${t("publisherChecksum")}: ${model.trusted_sha256}`
+                        : t("noPublisherChecksum")}
+                    </p>
+                  </div>
+                </details>
                 {isDownloading && progress && <div className="mt-3 w-full max-w-sm" aria-live="polite">
                   <div
                     className="h-2 rounded-full bg-surface-700 overflow-hidden"

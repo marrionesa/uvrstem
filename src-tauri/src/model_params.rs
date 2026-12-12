@@ -51,3 +51,30 @@ pub fn lookup(sha256_prefix: &str, display_name: &str) -> Option<MdxParams> {
     let _ = sha256_prefix;
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_downloadable_model_has_parameter_compatibility_metadata() {
+        for model in uvr_stem_models::download::list_downloadable() {
+            assert!(model.parameter_compatible, "{}", model.display_name);
+            let params = lookup("", model.display_name)
+                .unwrap_or_else(|| panic!("missing parameters for {}", model.display_name));
+            assert_eq!(params.dim_f, model.dim_f, "{}", model.display_name);
+            assert_eq!(params.dim_t, model.dim_t, "{}", model.display_name);
+            assert_eq!(params.n_fft, model.n_fft, "{}", model.display_name);
+            assert_eq!(
+                params.compensate, model.compensate,
+                "{}",
+                model.display_name
+            );
+            assert_eq!(
+                params.primary_stem, model.primary_stem,
+                "{}",
+                model.display_name
+            );
+        }
+    }
+}

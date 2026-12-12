@@ -52,9 +52,16 @@ export interface DownloadableModel {
   id: string;
   display_name: string;
   arch: ModelEntry["arch"];
-  size_bytes: number;
+  expected_size_bytes: number;
   primary_stem: string;
-  description: string;
+  intended_use: string;
+  source_url: string;
+  license: string;
+  usage_notes: string;
+  trusted_sha256: string | null;
+  parameter_compatible: boolean;
+  runtime_tested: boolean;
+  quality_evaluated: boolean;
 }
 
 export interface ModelDownloadProgress {
