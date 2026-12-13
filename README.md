@@ -48,6 +48,8 @@ The project is under active development. The capabilities below describe what is
 - **Useful controls:** select segment size, overlap, output format, and vocal or instrumental output options.
 - **Job management:** monitor processing and cancel jobs between audio chunks.
 - **System visibility:** view CPU, memory, and inference-provider information.
+- **Resource guidance:** see an estimated spectral-buffer memory footprint and warnings for large segments.
+- **Troubleshooting:** copy a privacy-conscious diagnostic report with OS, provider, model, and recent error details.
 
 ## Get started
 

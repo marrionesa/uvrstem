@@ -49,6 +49,111 @@ fn list_models(state: State<'_, AppState>) -> Vec<ModelEntry> {
     state.catalog.lock().unwrap().models.clone()
 }
 
+#[derive(serde::Serialize)]
+struct DiagnosticReport {
+    app_version: &'static str,
+    operating_system: String,
+    os_version: Option<String>,
+    architecture: &'static str,
+    providers: Vec<uvr_stem_inference::ProviderInfo>,
+    model_id: Option<String>,
+    model_sha256: Option<String>,
+    error_details: Option<String>,
+}
+
+fn token_contains_absolute_path(token: &str) -> bool {
+    let token = token.trim_matches(|character| {
+        matches!(character, '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';')
+    });
+    token.starts_with('/')
+        || token.starts_with("\\\\")
+        || token.as_bytes().windows(3).any(|window| {
+            window[0].is_ascii_alphabetic()
+                && window[1] == b':'
+                && matches!(window[2], b'/' | b'\\')
+        })
+}
+
+fn sanitize_diagnostic_error(details: String, sensitive_paths: &[String]) -> Option<String> {
+    let mut sanitized = details;
+    for path in sensitive_paths.iter().filter(|path| !path.is_empty()) {
+        sanitized = sanitized.replace(path, "[redacted path]");
+        if let Some(file_name) = path
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+        {
+            sanitized = sanitized.replace(file_name, "[redacted file]");
+        }
+    }
+
+    sanitized = sanitized
+        .split_whitespace()
+        .map(|token| {
+            if token_contains_absolute_path(token) {
+                "[redacted path]"
+            } else {
+                token
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let sanitized: String = sanitized
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(500)
+        .collect();
+    let sanitized = sanitized.trim().to_string();
+    (!sanitized.is_empty()).then_some(sanitized)
+}
+
+#[tauri::command]
+fn diagnostic_report(
+    state: State<'_, AppState>,
+    model_id: Option<String>,
+    error_details: Option<String>,
+    input_path: Option<String>,
+    output_dir: Option<String>,
+) -> Result<DiagnosticReport, String> {
+    let catalog = state.catalog.lock().map_err(|error| error.to_string())?;
+    let model = model_id.as_deref().and_then(|id| catalog.find(id));
+    let mut sensitive_paths = Vec::new();
+    sensitive_paths.extend(input_path);
+    sensitive_paths.extend(output_dir);
+    if let Some(model) = model {
+        sensitive_paths.push(model.file.to_string_lossy().into_owned());
+    }
+    let error_details =
+        error_details.and_then(|details| sanitize_diagnostic_error(details, &sensitive_paths));
+
+    Ok(DiagnosticReport {
+        app_version: env!("CARGO_PKG_VERSION"),
+        operating_system: sysinfo::System::name().unwrap_or_else(|| "Unknown".into()),
+        os_version: sysinfo::System::os_version(),
+        architecture: std::env::consts::ARCH,
+        providers: uvr_stem_inference::detect_providers(),
+        model_id,
+        model_sha256: model.and_then(|entry| entry.sha256.clone()),
+        error_details,
+    })
+}
+
+#[tauri::command]
+fn estimate_segment_memory(
+    state: State<'_, AppState>,
+    model_id: String,
+    segment_size: usize,
+) -> Result<u64, String> {
+    let catalog = state.catalog.lock().map_err(|error| error.to_string())?;
+    let model = catalog
+        .find(&model_id)
+        .ok_or_else(|| format!("model not found: {model_id}"))?;
+    let params = mdx_params_for(model).map_err(app_error)?;
+    uvr_stem_pipeline::mdx::estimate_spectral_working_set_bytes(segment_size, params.dim_f)
+        .ok_or_else(|| "could not estimate spectral working memory for this segment size".into())
+}
+
 #[tauri::command]
 fn list_downloadable_models() -> Vec<uvr_stem_models::download::DownloadableModel> {
     uvr_stem_models::download::list_downloadable()
@@ -318,6 +423,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             detect_providers,
             list_models,
+            diagnostic_report,
+            estimate_segment_memory,
             list_downloadable_models,
             download_model,
             import_model,
@@ -329,4 +436,39 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running UVR Stem");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnostic_errors_redact_audio_and_model_paths() {
+        let paths = vec![
+            "/home/alice/private/song.wav".to_string(),
+            "/models/local model.onnx".to_string(),
+        ];
+        let sanitized = sanitize_diagnostic_error(
+            "decode /home/alice/private/song.wav failed; model /models/local model.onnx".into(),
+            &paths,
+        )
+        .unwrap();
+
+        assert!(!sanitized.contains("alice"));
+        assert!(!sanitized.contains("song.wav"));
+        assert!(!sanitized.contains("local model.onnx"));
+        assert!(sanitized.contains("[redacted"));
+    }
+
+    #[test]
+    fn diagnostic_errors_redact_unrecognized_absolute_paths() {
+        let sanitized = sanitize_diagnostic_error(
+            "runtime error at C:\\Users\\Alice\\models\\model.onnx".into(),
+            &[],
+        )
+        .unwrap();
+
+        assert!(!sanitized.contains("Alice"));
+        assert!(sanitized.contains("[redacted path]"));
+    }
 }

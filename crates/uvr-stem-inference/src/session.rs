@@ -12,13 +12,31 @@ use uvr_stem_core::{Error, Result};
 
 static ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
 
+fn inference_error(context: &str, error: impl std::fmt::Display, use_gpu: bool) -> Error {
+    let message = error.to_string();
+    let normalized = message.to_ascii_lowercase();
+    let guidance = if normalized.contains("memory")
+        || normalized.contains("alloc")
+        || normalized.contains("out of memory")
+    {
+        "Reduce the segment size (256 or lower is recommended on systems with limited RAM) and retry."
+    } else if use_gpu || normalized.contains("cuda") || normalized.contains("execution provider") {
+        "Disable GPU inference and retry with the built-in CPU provider."
+    } else if context.contains("load") {
+        "Verify that the file is a supported MDX-Net ONNX model and that its model parameters are available."
+    } else {
+        "Check that the selected model is compatible with the current inference pipeline."
+    };
+    Error::Inference(format!("{context}: {message}. {guidance}"))
+}
+
 fn environment() -> Result<&'static ort::environment::Environment> {
     if let Some(env) = ENV.get() {
         return Ok(env);
     }
     let env = ort::init()
         .build()
-        .map_err(|e| Error::Inference(format!("ort init: {e}")))?;
+        .map_err(|e| inference_error("ONNX Runtime initialization failed", e, false))?;
     let _ = ENV.set(env);
     Ok(ENV.get().unwrap())
 }
@@ -29,6 +47,7 @@ pub struct InferenceSession {
     pub model_path: PathBuf,
     pub input_names: Vec<String>,
     pub output_names: Vec<String>,
+    use_gpu: bool,
 }
 
 // ORT sessions are internally thread-safe (they carry an Arc'd inner).
@@ -46,18 +65,18 @@ impl InferenceSession {
     /// when this build or machine cannot provide CUDA.
     pub fn load_on_device(path: &Path, use_gpu: bool) -> Result<Self> {
         let env = environment()?;
-        let mut builder =
-            Session::builder(env).map_err(|e| Error::Inference(format!("session builder: {e}")))?;
+        let mut builder = Session::builder(env)
+            .map_err(|e| inference_error("Session setup failed", e, use_gpu))?;
         builder = builder
             .with_optimization_level(GraphOptimizationLevel::All)
-            .map_err(|e| Error::Inference(format!("opt level: {e}")))?;
+            .map_err(|e| inference_error("Session optimization setup failed", e, use_gpu))?;
         builder = builder
             .with_intra_threads(
                 std::thread::available_parallelism()
                     .map(|n| n.get())
                     .unwrap_or(4),
             )
-            .map_err(|e| Error::Inference(format!("threads: {e}")))?;
+            .map_err(|e| inference_error("Inference thread setup failed", e, use_gpu))?;
 
         if use_gpu {
             #[cfg(feature = "cuda")]
@@ -65,20 +84,19 @@ impl InferenceSession {
                 let cuda = ort::ep::CUDA::default().build().error_on_failure();
                 builder = builder
                     .with_execution_providers([cuda])
-                    .map_err(|e| Error::Inference(format!("cuda provider: {e}")))?;
+                    .map_err(|e| inference_error("CUDA provider setup failed", e, true))?;
             }
             #[cfg(not(feature = "cuda"))]
             {
                 return Err(Error::Unsupported(
-                    "GPU inference requested, but this build has no CUDA support (CPU-only binary)"
-                        .into(),
+                    "GPU inference is unavailable in this CPU-only build. Disable GPU inference to use the built-in CPU provider.".into(),
                 ));
             }
         }
 
         let session = builder
             .commit_from_file(path)
-            .map_err(|e| Error::Inference(format!("load {}: {e}", path.display())))?;
+            .map_err(|e| inference_error("Model load failed", e, use_gpu))?;
 
         let input_names: Vec<String> = session
             .inputs()
@@ -96,6 +114,7 @@ impl InferenceSession {
             model_path: path.to_path_buf(),
             input_names,
             output_names,
+            use_gpu,
         })
     }
 
@@ -112,21 +131,21 @@ impl InferenceSession {
                 self.input_names
             )));
         }
-        let value =
-            Value::from_array(data).map_err(|e| Error::Inference(format!("tensor alloc: {e}")))?;
+        let value = Value::from_array(data)
+            .map_err(|e| inference_error("Inference tensor allocation failed", e, self.use_gpu))?;
         let outputs = self
             .session
             .run(vec![(input_name.to_string(), value)])
-            .map_err(|e| Error::Inference(format!("run: {e}")))?;
+            .map_err(|e| inference_error("Inference failed", e, self.use_gpu))?;
 
         let mut out = Vec::new();
         for name in &self.output_names {
             let val = outputs
                 .get(name.as_str())
                 .ok_or_else(|| Error::Inference(format!("missing output '{name}'")))?;
-            let view = val
-                .try_extract_array::<f32>()
-                .map_err(|e| Error::Inference(format!("extract {name}: {e}")))?;
+            let view = val.try_extract_array::<f32>().map_err(|e| {
+                inference_error("Inference output extraction failed", e, self.use_gpu)
+            })?;
             out.push((name.clone(), view.to_owned()));
         }
         Ok(out)

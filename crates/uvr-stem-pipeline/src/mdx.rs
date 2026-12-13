@@ -151,6 +151,19 @@ impl MdxParams {
     }
 }
 
+/// Estimate memory for six simultaneously-live packed MDX spectrogram buffers.
+/// This excludes audio buffers, model weights, and ONNX Runtime allocations.
+pub fn estimate_spectral_working_set_bytes(segment_size: usize, dim_f: usize) -> Option<u64> {
+    if segment_size == 0 || dim_f == 0 {
+        return None;
+    }
+
+    6u64.checked_mul(4)?
+        .checked_mul(u64::try_from(dim_f).ok()?)?
+        .checked_mul(u64::try_from(segment_size).ok()?)?
+        .checked_mul(std::mem::size_of::<f32>() as u64)
+}
+
 /// Chunked separator for a single-stem MDX model.
 pub struct MdxSeparator {
     pub params: MdxParams,
@@ -353,5 +366,24 @@ mod tests {
             })
             .fold(0.0f32, f32::max);
         assert!(max_err < 5e-3, "max_err={max_err}");
+    }
+
+    #[test]
+    fn spectral_memory_estimate_scales_with_segment_size() {
+        let estimate_128 = estimate_spectral_working_set_bytes(128, 3072).unwrap();
+        let estimate_256 = estimate_spectral_working_set_bytes(256, 3072).unwrap();
+
+        assert_eq!(estimate_256, estimate_128 * 2);
+        assert_eq!(estimate_256, 72 * 1024 * 1024);
+    }
+
+    #[test]
+    fn spectral_memory_estimate_rejects_zero_or_overflow() {
+        assert_eq!(estimate_spectral_working_set_bytes(0, 3072), None);
+        assert_eq!(estimate_spectral_working_set_bytes(256, 0), None);
+        assert_eq!(
+            estimate_spectral_working_set_bytes(usize::MAX, usize::MAX),
+            None
+        );
     }
 }

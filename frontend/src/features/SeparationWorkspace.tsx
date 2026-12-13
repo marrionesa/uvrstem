@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../stores/appStore";
-import { listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from "../services/tauri";
+import { api, listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from "../services/tauri";
 import { useI18n } from "../i18n";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
@@ -131,6 +131,8 @@ export default function SeparationWorkspace() {
   const [vocalsOnly, setVocalsOnly] = useState(false);
   const [instrumentalOnly, setInstrumentalOnly] = useState(false);
   const [sampleMode, setSampleMode] = useState(false);
+  const [estimatedMemoryBytes, setEstimatedMemoryBytes] = useState<number | null>(null);
+  const [memoryEstimateError, setMemoryEstimateError] = useState("");
   // GPU inference needs a CUDA provider reported as available by the backend.
   const gpuAvailable = useAppStore((s) => s.providers.some((p) => p.kind === "cuda" && p.available));
   const [error, setError] = useState("");
@@ -138,6 +140,34 @@ export default function SeparationWorkspace() {
   const [lastJobId, setLastJobId] = useState<number | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<"header" | "settings" | null>(null);
   const lastJob = lastJobId === null ? null : jobs[lastJobId];
+  const memoryEstimateLabel = estimatedMemoryBytes === null
+    ? t(preferences.modelId ? "calculatingMemoryEstimate" : "memoryEstimateNeedsModel")
+    : `${(estimatedMemoryBytes / (1024 * 1024)).toFixed(0)} MiB`;
+  const memoryTooltip = [
+    `${t("memoryEstimate")}: ${memoryEstimateLabel}`,
+    t("memoryEstimateNote"),
+    preferences.segmentSize >= 512 ? t("largeSegmentWarning") : "",
+    memoryEstimateError ? `${t("memoryEstimateError")} ${memoryEstimateError}` : "",
+  ].filter(Boolean).join(" ");
+
+  useEffect(() => {
+    let cancelled = false;
+    setEstimatedMemoryBytes(null);
+    setMemoryEstimateError("");
+    if (!preferences.modelId) return;
+
+    void api.estimateSegmentMemory(preferences.modelId, preferences.segmentSize)
+      .then((bytes) => {
+        if (!cancelled) setEstimatedMemoryBytes(bytes);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setMemoryEstimateError(String(cause));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [preferences.modelId, preferences.segmentSize]);
 
   function addInputPaths(paths: string[]) {
     const supportedPaths = paths.filter(isSupportedAudioPath);
@@ -364,9 +394,35 @@ export default function SeparationWorkspace() {
 
       <section className="compact-settings">
         <label><span>{t("processingMethod")}</span><select value="MDX-Net" disabled><option>MDX-Net</option></select></label>
-        <label><span>{t("chunkSize")}</span><select value={preferences.segmentSize} onChange={(e) => updatePreference("segmentSize", Number(e.target.value))}>
-          {[128, 256, 384, 512, 768, 1024].map((n) => <option key={n} value={n}>{n}</option>)}
-        </select></label>
+        <div className="min-w-0">
+          <div className="mb-1 flex h-[14px] items-center justify-center gap-1 text-[10px] tracking-wide text-cyan-400">
+            <label htmlFor="segment-size-select">{t("chunkSize")}</label>
+            <span className="group relative inline-flex">
+              <button
+                type="button"
+                aria-label={t("memoryEstimate")}
+                aria-describedby="segment-memory-tooltip"
+                className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-500 text-[9px] leading-none text-slate-400 hover:border-cyan-400 hover:text-cyan-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-cyan-400"
+              >
+                i
+                <span
+                  id="segment-memory-tooltip"
+                  role="tooltip"
+                  className="pointer-events-none invisible absolute bottom-full right-0 z-50 mb-2 w-64 rounded border border-cyan-900 bg-[#0c1423] px-3 py-2 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-slate-200 opacity-0 shadow-xl transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100"
+                >
+                  {memoryTooltip}
+                </span>
+              </button>
+            </span>
+          </div>
+          <select
+            id="segment-size-select"
+            value={preferences.segmentSize}
+            onChange={(e) => updatePreference("segmentSize", Number(e.target.value))}
+          >
+            {[128, 256, 384, 512, 768, 1024].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
         <label><span>{t("overlapLabel")}</span><select value={preferences.overlap} onChange={(e) => updatePreference("overlap", Number(e.target.value))}>
           <option value={0}>0</option><option value={0.25}>0.25</option><option value={0.5}>0.50</option><option value={0.75}>0.75</option>
         </select></label>

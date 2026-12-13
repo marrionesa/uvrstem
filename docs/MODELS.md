@@ -41,7 +41,22 @@ The model manager distinguishes these checks rather than treating `ready` as a q
 | Other MDX-Net ONNX | Import is available; it runs only if a matching parameter entry exists in `src-tauri/src/model_params.rs`. |
 | `.pth`, MDX23C/MDXC, VR, Demucs | Can be cataloged in some cases, but conversion/inference is not implemented. |
 
-Catalog status `ready` means the app permits selection; it does not certify graph compatibility or separation quality. Unknown parameter entries fail with an explicit error. The default build uses CPU; CUDA is optional and has not been validated here.
+Catalog status `ready` means the app permits selection; it does not certify graph compatibility or separation quality. Unknown parameter entries fail with an explicit error.
+
+## Inference providers and troubleshooting
+
+- **CPUExecutionProvider** is available in the default build and is the compatibility fallback. The `UVR-MDX-NET-Voc_FT` ONNX integration tests load and run the model through this provider when the optional model file is present.
+- **CUDAExecutionProvider** is optional. It requires a build with the `cuda` feature and the CUDA runtime libraries; availability is checked at startup. CUDA has not been validated across supported platforms. If provider setup or inference fails, turn off GPU inference and retry on CPU.
+
+The separation screen estimates memory for six packed MDX spectral buffers using the selected model's frequency dimension. It does not include decoded audio, model weights, or ONNX Runtime allocations, so it is an estimate rather than a total-RAM guarantee. Keep the default segment size of **256** on systems with limited RAM; reduce it further if an allocation fails, and avoid large segment sizes when memory is constrained.
+
+For common failures:
+
+- **Model loading or compatibility:** use a curated MDX-Net ONNX model, confirm its download completed, and check that its parameter metadata is registered. Imported model files are not guaranteed to be compatible.
+- **Memory allocation:** lower the segment size to 256 or less, close other memory-intensive applications, and retry.
+- **Inference provider:** disable GPU inference to use the built-in CPU provider. CUDA availability depends on both build features and installed runtime libraries.
+
+The copyable diagnostic report includes app version, OS, detected providers, model ID/hash, and the latest processing error. Local audio/model paths are redacted; audio data and file contents are never included.
 
 ## Local model data
 

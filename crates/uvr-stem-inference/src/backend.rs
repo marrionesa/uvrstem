@@ -75,3 +75,20 @@ fn check_cuda_runtime() -> bool {
         lib.is_ok()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_provider_is_always_available_as_fallback() {
+        let providers = detect_providers();
+        let cpu = providers
+            .iter()
+            .find(|provider| provider.kind == DeviceKind::Cpu)
+            .expect("CPU provider should always be reported");
+
+        assert!(cpu.available);
+        assert_eq!(cpu.name, "CPUExecutionProvider");
+    }
+}

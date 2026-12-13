@@ -76,6 +76,17 @@ export interface HardwareInfo {
   providers: ProviderInfo[];
 }
 
+export interface DiagnosticReport {
+  app_version: string;
+  operating_system: string;
+  os_version: string | null;
+  architecture: string;
+  providers: ProviderInfo[];
+  model_id: string | null;
+  model_sha256: string | null;
+  error_details: string | null;
+}
+
 export type JobEvent =
   | { type: "started"; job_id: number }
   | { type: "progress"; job_id: number; stage: string; fraction: number }
@@ -112,6 +123,14 @@ export const api = {
     invoke<ModelEntry>("import_model", { path, displayName: displayName ?? null }),
   removeModel: (id: string) => invoke<boolean>("remove_model", { id }),
   hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
+  diagnosticReport: (args: {
+    modelId: string | null;
+    errorDetails: string | null;
+    inputPath: string | null;
+    outputDir: string | null;
+  }) => invoke<DiagnosticReport>("diagnostic_report", args),
+  estimateSegmentMemory: (modelId: string, segmentSize: number) =>
+    invoke<number>("estimate_segment_memory", { modelId, segmentSize }),
   submitJob: (args: SubmitJobArgs) =>
     invoke<number>("submit_job", {
       args: {
