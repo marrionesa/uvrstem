@@ -1,61 +1,124 @@
 import { useEffect, useRef, useState } from "react";
+import { api, audioFileUrl } from "../services/tauri";
+import { useI18n } from "../i18n";
 
-/**
- * Waveform + playback for the selected input track.
- * Renders a real waveform from decoded samples via Web Audio API.
- * In browser preview mode (no Tauri), the play button is disabled.
- */
-export default function WaveformPlayer({ filePath }: { filePath: string }) {
-  const [error, setError] = useState("");
-  const [peaks, setPeaks] = useState<number[]>([]);
-  const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
+interface WaveformPlayerProps {
+  filePath: string;
+  title?: string;
+  collapsed?: boolean;
+}
+
+function formatTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const wholeSeconds = Math.floor(seconds % 60);
+  return `${minutes}:${wholeSeconds.toString().padStart(2, "0")}`;
+}
+
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function AudioPlayer({ filePath, title }: { filePath: string; title?: string }) {
+  const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const name = filePath.split(/[\\/]/).pop() ?? filePath;
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [peaks, setPeaks] = useState<number[]>([]);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [waveformError, setWaveformError] = useState("");
+  const [playbackError, setPlaybackError] = useState("");
+  const name = title ?? filePath.split(/[\\/]/).pop() ?? filePath;
 
   useEffect(() => {
-    // Decode through an <audio> element source; draw static pseudo-envelope from
-    // the filename until real decode support lands in the backend (planned: uvr-stem-audio
-    // peak extraction command). No fake metrics: envelope drawn only after decode.
-    let cancelled = false;
-    async function load() {
-      setPeaks([]);
-      setProgress(0);
-      setError("");
-      try {
-        // Attempt real decode via Web Audio from served file is not possible for
-        // arbitrary local paths in the webview; waveform drawing from PCM requires
-        // the backend command `audio_peaks` (planned). Show player without waveform.
-      } catch (e) {
-        if (!cancelled) setError(String(e));
-      }
-    }
-    load();
+    let disposed = false;
+    setSourceUrl("");
+    setPeaks([]);
+    setCurrentTime(0);
+    setDuration(0);
+    setLoading(true);
+    setWaveformError("");
+    setPlaybackError("");
+    audioRef.current?.pause();
+
+    void audioFileUrl(filePath)
+      .then((url) => {
+        if (!disposed) setSourceUrl(url);
+      })
+      .catch((cause: unknown) => {
+        if (!disposed) setPlaybackError(`${t("audioAccessError")} ${errorText(cause)}`);
+      });
+    void api.audioPeaks(filePath)
+      .then((waveform) => {
+        if (disposed) return;
+        setPeaks(waveform.peaks);
+        setDuration(waveform.duration_seconds);
+      })
+      .catch((cause: unknown) => {
+        if (!disposed) setWaveformError(`${t("waveformDecodeError")} ${errorText(cause)}`);
+      })
+      .finally(() => {
+        if (!disposed) setLoading(false);
+      });
+
     return () => {
-      cancelled = true;
+      disposed = true;
+      audioRef.current?.pause();
     };
-  }, [filePath]);
+  }, [filePath, t]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const widthPerPeak = canvas.width / Math.max(peaks.length, 1);
+    peaks.forEach((peak, index) => {
+      const height = Math.max(1, Math.min(1, peak) * canvas.height * 0.9);
+      context.fillStyle = index < (currentTime / Math.max(duration, 1)) * peaks.length
+        ? "#12d9e8"
+        : "#475569";
+      context.fillRect(
+        index * widthPerPeak,
+        (canvas.height - height) / 2,
+        Math.max(1, widthPerPeak * 0.72),
+        height,
+      );
+    });
+  }, [currentTime, duration, peaks]);
 
   function togglePlay() {
-    const el = audioRef.current;
-    if (!el) return;
+    const audio = audioRef.current;
+    if (!audio) return;
     if (playing) {
-      el.pause();
+      audio.pause();
     } else {
-      el.play().catch((e) => setError(`Cannot play: ${e}`));
+      void audio.play().catch((cause: unknown) => {
+        setPlaybackError(`${t("playbackError")} ${errorText(cause)}`);
+      });
     }
   }
 
+  function seek(value: number) {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(value)) return;
+    audio.currentTime = value;
+    setCurrentTime(value);
+  }
+
   return (
-    <div className="card">
-      <div className="flex items-center justify-between mb-2">
-        <div className="text-sm text-slate-300 font-mono truncate">{name}</div>
+    <div className="card space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0 truncate text-sm text-slate-300">{name}</div>
         <button
-          className="btn"
+          type="button"
+          className="btn shrink-0"
           onClick={togglePlay}
-          disabled={!audioRef.current}
-          title="Playback of local files requires the desktop runtime"
+          disabled={!sourceUrl || Boolean(playbackError)}
+          aria-label={playing ? t("pauseAudio") : t("playAudio")}
         >
           {playing ? "❚❚" : "▶"}
         </button>
@@ -64,29 +127,66 @@ export default function WaveformPlayer({ filePath }: { filePath: string }) {
         ref={canvasRef}
         width={800}
         height={64}
-        className="w-full h-16 bg-surface-950 rounded"
+        aria-hidden="true"
+        className="h-16 w-full rounded bg-surface-950"
       />
-      {!peaks.length && (
-        <div className="text-[10px] text-slate-600 mt-1">
-          Waveform rendering from decoded PCM is planned (backend command audio_peaks).
-        </div>
-      )}
-      {error && <div className="text-xs text-red-400 mt-1">{error}</div>}
+      <div className="flex items-center gap-2 text-[10px] text-slate-500">
+        <span>{formatTime(currentTime)}</span>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(duration, 0)}
+          step={0.1}
+          value={Math.min(currentTime, duration)}
+          aria-label={t("seekAudio")}
+          disabled={!sourceUrl || duration <= 0}
+          onChange={(event) => seek(Number(event.currentTarget.value))}
+          className="h-1 min-w-0 flex-1 accent-accent-violet"
+        />
+        <span>{formatTime(duration)}</span>
+      </div>
+      {loading && <div className="text-[10px] text-slate-500">{t("loadingAudioPreview")}</div>}
+      {waveformError && <div role="alert" className="text-xs text-amber-300">{waveformError}</div>}
+      {playbackError && <div role="alert" className="text-xs text-red-400">{playbackError}</div>}
       <audio
         ref={audioRef}
-        src={filePath}
+        src={sourceUrl || undefined}
+        preload="metadata"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
-        onTimeUpdate={(e) => {
-          const el = e.currentTarget;
-          if (el.duration) setProgress(el.currentTime / el.duration);
+        onLoadedMetadata={(event) => {
+          if (Number.isFinite(event.currentTarget.duration)) {
+            setDuration(event.currentTarget.duration);
+          }
+        }}
+        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+        onError={() => {
+          if (sourceUrl) setPlaybackError(t("playbackError"));
         }}
         className="hidden"
       />
-      <div className="h-1 bg-surface-700 rounded mt-2 overflow-hidden">
-        <div className="h-full bg-accent-violet" style={{ width: `${progress * 100}%` }} />
-      </div>
     </div>
+  );
+}
+
+export default function WaveformPlayer({ filePath, title, collapsed = false }: WaveformPlayerProps) {
+  const [expanded, setExpanded] = useState(!collapsed);
+  const summary = title ?? filePath.split(/[\\/]/).pop() ?? filePath;
+
+  if (!collapsed) {
+    return <AudioPlayer filePath={filePath} title={title} />;
+  }
+
+  return (
+    <details
+      className="rounded border border-surface-700 bg-surface-900"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary className="cursor-pointer px-3 py-2 text-sm text-slate-300 hover:text-white">
+        {summary}
+      </summary>
+      {expanded && <AudioPlayer filePath={filePath} title={title} />}
+    </details>
   );
 }

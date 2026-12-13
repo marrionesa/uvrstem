@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { api, listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from "../services/tauri";
+import WaveformPlayer from "../components/WaveformPlayer";
 import { useI18n } from "../i18n";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
@@ -120,6 +121,7 @@ export default function SeparationWorkspace() {
   const setSection = useAppStore((s) => s.setSection);
   const { t } = useI18n();
   const [inputPaths, setInputPaths] = useState<string[]>([]);
+  const [previewInputPath, setPreviewInputPath] = useState("");
   const readyModels = models.filter((m) => m.status === "ready");
   const [initialProcessingData] = useState(loadProcessingData);
   const [storedData, setStoredData] = useState(initialProcessingData.data);
@@ -140,6 +142,9 @@ export default function SeparationWorkspace() {
   const [lastJobId, setLastJobId] = useState<number | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<"header" | "settings" | null>(null);
   const lastJob = lastJobId === null ? null : jobs[lastJobId];
+  const previewPath = inputPaths.includes(previewInputPath)
+    ? previewInputPath
+    : inputPaths[0] ?? "";
   const memoryEstimateLabel = estimatedMemoryBytes === null
     ? t(preferences.modelId ? "calculatingMemoryEstimate" : "memoryEstimateNeedsModel")
     : `${(estimatedMemoryBytes / (1024 * 1024)).toFixed(0)} MiB`;
@@ -379,6 +384,30 @@ export default function SeparationWorkspace() {
             ))}
           </ul>
         )}
+        {previewPath && (
+          <div className="mt-2 space-y-2">
+            {inputPaths.length > 1 && (
+              <label className="block text-xs text-slate-400">
+                {t("choosePreviewInput")}
+                <select
+                  className="mt-1 h-8 w-full rounded border border-cyan-900/80 bg-[#091320] px-2 text-xs text-slate-200"
+                  value={previewPath}
+                  onChange={(event) => setPreviewInputPath(event.target.value)}
+                >
+                  {inputPaths.map((path) => (
+                    <option key={path} value={path}>{fileNameFromPath(path)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <WaveformPlayer
+              key={previewPath}
+              filePath={previewPath}
+              title={`${t("previewInputAudio")}: ${fileNameFromPath(previewPath)}`}
+              collapsed
+            />
+          </div>
+        )}
         <div className="file-row">
           <button className="file-label" onClick={chooseOutput}>{t("selectOutput")}</button>
           <div className="file-value" title={preferences.outputDir}>{preferences.outputDir || t("chooseDestination")}</div>
@@ -486,7 +515,9 @@ export default function SeparationWorkspace() {
             </nav>
           </>}
         </div>
-        <button className="start-button" onClick={start} disabled={busy || inputPaths.length === 0 || !preferences.outputDir || !preferences.modelId}>{busy ? t("processing") : t("startProcessing")}</button>
+        <button className="start-button" onClick={start} disabled={busy || inputPaths.length === 0 || !preferences.outputDir || !preferences.modelId}>
+          {busy ? t("processing") : sampleMode ? t("previewThirtySeconds") : t("startProcessing")}
+        </button>
         <button className="utility-button" onClick={() => setSection("queue")} title={t("viewQueue")}>■</button>
       </div>
 
@@ -498,6 +529,14 @@ export default function SeparationWorkspace() {
         {lastJob.error && <span className="text-red-400">{lastJob.error}</span>}
         {lastJob.outputs.map((output, i) => <span key={i}>{output.stem}: {output.path}</span>)}
       </button>}
+      {lastJob?.outputs.map((output) => (
+        <WaveformPlayer
+          key={output.path}
+          filePath={output.path}
+          title={`${output.stem}: ${fileNameFromPath(output.path)}`}
+          collapsed
+        />
+      ))}
       <footer className="compact-footer">
         UVR Stem · <a
           href="https://github.com/marrionesa/uvrstem"

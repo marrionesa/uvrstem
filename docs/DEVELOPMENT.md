@@ -22,11 +22,13 @@ The frontend owns presentation and submits commands. Rust crates own audio, DSP,
 - Audio decoding/resampling and WAV, FLAC, MP3 export.
 - Model catalog, import/removal, SHA-256 metadata, and curated downloads.
 - Job progress, history, and cancellation between chunks.
+- Decoded input/output waveforms and local playback through Tauri's scoped asset protocol.
+- Separation previews capped at 30 seconds, using the same model and processing options as full jobs.
 - CPU and memory information; CPU/CUDA provider reporting.
 - A model-specific spectral-buffer memory estimate and large-segment warning.
 - Copyable diagnostics with OS/provider/model metadata and redacted local paths.
 
-VR, MDX23C/MDXC, Demucs, ensembles, chained models, denoising, de-reverb, vocal splitting, persistent preferences, standalone batch conversion, waveform display, and stem playback are not implemented. Zero overlap can expose Hann reconstruction nulls; FLAC currently uses 16-bit output. Windows bundles and CUDA runtime have not been validated.
+VR, MDX23C/MDXC, Demucs, ensembles, chained models, denoising, de-reverb, vocal splitting, and standalone batch conversion are not implemented. Zero overlap can expose Hann reconstruction nulls; FLAC currently uses 16-bit output. Windows bundles and CUDA runtime have not been validated.
 
 ## Checks
 

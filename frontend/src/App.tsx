@@ -36,8 +36,8 @@ export default function App() {
   const isMainScreen = section === "overview" || section === "separation";
 
   return (
-    <div className={`h-full overflow-x-hidden ${isMainScreen ? "overflow-hidden" : "overflow-y-auto"}`}>
-      <main className={isMainScreen ? "h-full min-w-0 p-3 md:p-4" : "min-h-full min-w-0 p-4 md:p-6"}>
+    <div className="h-full overflow-x-hidden overflow-y-auto">
+      <main className={isMainScreen ? "min-h-full min-w-0 p-3 md:p-4" : "min-h-full min-w-0 p-4 md:p-6"}>
         {section !== "overview" && section !== "separation" && (
           <div className="mx-auto mb-4 flex max-w-5xl items-center gap-3 border-b border-surface-700 pb-3">
             <button

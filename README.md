@@ -45,6 +45,7 @@ The project is under active development. The capabilities below describe what is
 - **MDX-Net inference:** run supported MDX-Net ONNX models with the CPU execution provider.
 - **Model downloads:** browse and download the curated model catalog in the app, with file integrity checks; local ONNX models can also be imported.
 - **Common audio formats:** decode supported input formats and export stems as WAV, FLAC, or MP3.
+- **Audio preview:** inspect decoded input/output waveforms, play local files, and process a preview capped at 30 seconds.
 - **Useful controls:** select segment size, overlap, output format, and vocal or instrumental output options.
 - **Job management:** monitor processing and cancel jobs between audio chunks.
 - **System visibility:** view CPU, memory, and inference-provider information.

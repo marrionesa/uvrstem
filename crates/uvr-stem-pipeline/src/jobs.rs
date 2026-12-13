@@ -12,6 +12,8 @@ use uvr_stem_core::{Error, Result};
 
 use crate::mdx::{MdxParams, MdxSeparator};
 
+pub const MAX_PREVIEW_SECONDS: u64 = 30;
+
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum JobEvent {
@@ -181,6 +183,28 @@ fn check_cancel(cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
+fn preview_frame_count(
+    requested_seconds: u64,
+    sample_rate: usize,
+    available_frames: usize,
+) -> usize {
+    (requested_seconds.min(MAX_PREVIEW_SECONDS) as usize)
+        .saturating_mul(sample_rate)
+        .min(available_frames)
+}
+
+fn output_base_name(input: &std::path::Path, is_preview: bool) -> String {
+    let base = input
+        .file_stem()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "output".into());
+    if is_preview {
+        format!("{base}_preview")
+    } else {
+        base
+    }
+}
+
 fn run_job(
     request: &JobRequest,
     session_factory: &SessionFactory,
@@ -203,7 +227,11 @@ fn run_job(
         stage: "decode".into(),
         fraction: 0.0,
     });
-    let decoded = decode_file(&input)?;
+    let decoded = decode_file(&input).map_err(|error| {
+        Error::Decode(format!(
+            "Could not decode this audio input. Verify that it is a supported audio file (WAV, FLAC, MP3, AAC/M4A, OGG/Opus, or AIFF). Details: {error}"
+        ))
+    })?;
     let stereo = decoded.to_stereo()?;
 
     // 2. Resample to the MDX working rate (44.1 kHz).
@@ -222,10 +250,12 @@ fn run_job(
     };
     // Sample mode: keep only the leading seconds of the mix.
     let mix = match request.sample_seconds {
-        Some(seconds) => {
-            let frames = (seconds as usize).saturating_mul(44100).min(mix.ncols());
-            mix.slice(ndarray::s![.., ..frames]).to_owned()
-        }
+        Some(seconds) => mix
+            .slice(ndarray::s![
+                ..,
+                ..preview_frame_count(seconds, 44100, mix.ncols())
+            ])
+            .to_owned(),
         None => mix,
     };
 
@@ -270,10 +300,7 @@ fn run_job(
     });
     let out_dir = PathBuf::from(&request.output_dir);
     std::fs::create_dir_all(&out_dir)?;
-    let base = input
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "output".into());
+    let base = output_base_name(&input, request.sample_seconds.is_some());
 
     let source_vec = source
         .as_slice()
@@ -345,4 +372,31 @@ fn run_job(
         fraction: 1.0,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_duration_never_exceeds_thirty_seconds() {
+        assert_eq!(
+            preview_frame_count(90, 44100, 90 * 44100),
+            MAX_PREVIEW_SECONDS as usize * 44100
+        );
+    }
+
+    #[test]
+    fn preview_duration_respects_shorter_requests_and_inputs() {
+        assert_eq!(preview_frame_count(10, 44100, 90 * 44100), 10 * 44100);
+        assert_eq!(preview_frame_count(30, 44100, 12_345), 12_345);
+    }
+
+    #[test]
+    fn preview_outputs_have_distinct_names_from_full_results() {
+        let input = std::path::Path::new("/music/song.wav");
+
+        assert_eq!(output_base_name(input, false), "song");
+        assert_eq!(output_base_name(input, true), "song_preview");
+    }
 }

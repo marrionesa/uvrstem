@@ -44,6 +44,39 @@ fn test_mono_to_stereo() {
 }
 
 #[test]
+fn waveform_peaks_represent_decoded_samples_across_channels() {
+    let audio = DecodedAudio {
+        sample_rate: 4,
+        channels: vec![vec![0.1, 0.2, 0.3, 0.4], vec![0.8, 0.1, 0.2, 0.9]],
+    };
+
+    let peaks = uvr_stem_audio::decode::waveform_peaks(&audio, 2).unwrap();
+
+    assert_eq!(peaks, vec![0.8, 0.9]);
+}
+
+#[test]
+fn waveform_peaks_reject_empty_requests() {
+    let audio = sine(1, 0.1, 44100, 220.0);
+    assert!(uvr_stem_audio::decode::waveform_peaks(&audio, 0).is_err());
+}
+
+#[test]
+fn waveform_peaks_can_be_generated_from_a_decoded_audio_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("waveform.wav");
+    let input = sine(2, 0.2, 44100, 440.0);
+    encode_file(&input, &path, ExportFormat::Wav, WavBitDepth::F32, 320).unwrap();
+
+    let decoded = uvr_stem_audio::decode_file(&path).unwrap();
+    let peaks = uvr_stem_audio::decode::waveform_peaks(&decoded, 32).unwrap();
+
+    assert_eq!(peaks.len(), 32);
+    assert!(peaks.iter().all(|peak| peak.is_finite()));
+    assert!(peaks.iter().copied().fold(0.0f32, f32::max) > 0.45);
+}
+
+#[test]
 fn test_wav_roundtrip_16bit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t16.wav");

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAppStore } from "../stores/appStore";
+import WaveformPlayer from "../components/WaveformPlayer";
 import { useI18n } from "../i18n";
 
 export default function ProcessingQueue() {
@@ -114,6 +115,14 @@ export default function ProcessingQueue() {
                   ))}
                 </ul>
               )}
+              {j.outputs.map((output) => (
+                <WaveformPlayer
+                  key={output.path}
+                  filePath={output.path}
+                  title={`${output.stem}: ${output.path.split(/[\\/]/).pop() ?? output.path}`}
+                  collapsed
+                />
+              ))}
             </div>
           ))}
         </div>

@@ -169,3 +169,31 @@ pub fn decode_file(path: &std::path::Path) -> Result<DecodedAudio> {
         channels,
     })
 }
+
+/// Reduce decoded samples to peak amplitudes suitable for a waveform display.
+pub fn waveform_peaks(audio: &DecodedAudio, bucket_count: usize) -> Result<Vec<f32>> {
+    let frames = audio.num_frames();
+    if bucket_count == 0 || frames == 0 || audio.channels.is_empty() {
+        return Err(Error::Decode(
+            "waveform requires audio samples and at least one bucket".into(),
+        ));
+    }
+    if audio.channels.iter().any(|channel| channel.len() != frames) {
+        return Err(Error::Decode(
+            "audio channels have different frame counts".into(),
+        ));
+    }
+
+    let count = bucket_count.min(frames).min(4096);
+    let mut peaks = vec![0.0f32; count];
+    for (bucket, peak) in peaks.iter_mut().enumerate() {
+        let start = (bucket as u128 * frames as u128 / count as u128) as usize;
+        let end = ((bucket + 1) as u128 * frames as u128 / count as u128) as usize;
+        for channel in &audio.channels {
+            for sample in &channel[start..end] {
+                *peak = peak.max(sample.abs());
+            }
+        }
+    }
+    Ok(peaks)
+}

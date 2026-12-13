@@ -87,6 +87,12 @@ export interface DiagnosticReport {
   error_details: string | null;
 }
 
+export interface AudioWaveform {
+  peaks: number[];
+  duration_seconds: number;
+  sample_rate: number;
+}
+
 export type JobEvent =
   | { type: "started"; job_id: number }
   | { type: "progress"; job_id: number; stage: string; fraction: number }
@@ -123,6 +129,7 @@ export const api = {
     invoke<ModelEntry>("import_model", { path, displayName: displayName ?? null }),
   removeModel: (id: string) => invoke<boolean>("remove_model", { id }),
   hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
+  audioPeaks: (path: string) => invoke<AudioWaveform>("audio_peaks", { path }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;
@@ -150,6 +157,14 @@ export const api = {
   listJobs: () => invoke<JobStatus[]>("list_jobs"),
   listenJobEvents: (handler: (ev: JobEvent) => void) => listen<JobEvent>("job://events", handler),
 };
+
+export async function audioFileUrl(path: string): Promise<string> {
+  if (!isTauri()) {
+    throw new Error("Local audio playback is available only in the desktop app.");
+  }
+  const { convertFileSrc } = await import("@tauri-apps/api/core");
+  return convertFileSrc(path);
+}
 
 // File dialogs (via tauri-plugin-dialog) — only usable inside the desktop app.
 export async function pickFile(title: string, extensions: string[]): Promise<string | null> {

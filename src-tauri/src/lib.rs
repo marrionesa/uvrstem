@@ -159,6 +159,33 @@ fn list_downloadable_models() -> Vec<uvr_stem_models::download::DownloadableMode
     uvr_stem_models::download::list_downloadable()
 }
 
+#[derive(serde::Serialize)]
+struct AudioWaveform {
+    peaks: Vec<f32>,
+    duration_seconds: f64,
+    sample_rate: u32,
+}
+
+#[tauri::command]
+fn audio_peaks(path: String) -> Result<AudioWaveform, String> {
+    let decoded = uvr_stem_audio::decode_file(&PathBuf::from(path)).map_err(|error| {
+        format!(
+            "Could not decode this audio file. Check that it is readable and try WAV, MP3, FLAC, M4A/AAC, OGG/Opus, or AIFF. Details: {error}"
+        )
+    })?;
+    if decoded.sample_rate == 0 {
+        return Err("The audio file reports an invalid sample rate.".into());
+    }
+    let peaks = uvr_stem_audio::decode::waveform_peaks(&decoded, 800).map_err(app_error)?;
+    let duration_seconds = decoded.num_frames() as f64 / decoded.sample_rate as f64;
+
+    Ok(AudioWaveform {
+        peaks,
+        duration_seconds,
+        sample_rate: decoded.sample_rate,
+    })
+}
+
 #[tauri::command]
 fn download_model(
     app: AppHandle,
@@ -423,6 +450,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             detect_providers,
             list_models,
+            audio_peaks,
             diagnostic_report,
             estimate_segment_memory,
             list_downloadable_models,
