@@ -371,6 +371,7 @@ fn process_audio_tool(
         "dereverb" => uvr_stem_audio::dereverb(&input, intensity),
         "time_stretch" => uvr_stem_audio::time_stretch(&input, intensity),
         "pitch_shift" => uvr_stem_audio::pitch_shift(&input, intensity),
+        "normalize" => uvr_stem_audio::normalize_loudness(&input, intensity, 0.98),
         _ => {
             return Err(
                 "unsupported audio tool; use denoise, dereverb, time_stretch, or pitch_shift"
@@ -390,6 +391,12 @@ fn process_audio_tool(
     .map_err(app_error)?;
     std::fs::rename(&temporary, &output_path).map_err(|e| e.to_string())?;
     Ok(output_path)
+}
+
+#[tauri::command]
+fn analyze_audio(path: String) -> Result<uvr_stem_audio::AudioMetrics, String> {
+    let input = uvr_stem_audio::decode_file(&PathBuf::from(path)).map_err(app_error)?;
+    uvr_stem_audio::analyze(&input).map_err(app_error)
 }
 
 #[tauri::command]
@@ -745,6 +752,7 @@ pub fn run() {
             mixdown_stems,
             mixdown_stems_aligned,
             process_audio_tool,
+            analyze_audio,
             diagnostic_report,
             estimate_segment_memory,
             estimate_job_memory,

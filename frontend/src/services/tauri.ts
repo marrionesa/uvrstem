@@ -104,6 +104,9 @@ export interface AudioWaveform {
   duration_seconds: number;
   sample_rate: number;
 }
+export interface AudioMetrics {
+  peak: number; rms: number; lufs: number; clipped_samples: number; frames: number; sample_rate: number;
+}
 
 export interface ResourceEstimateReport {
   estimate: {
@@ -174,8 +177,9 @@ export const api = {
   mixdownStems: (paths: string[], outputPath: string, gains: number[]) => invoke<string>("mixdown_stems", { paths, outputPath, gains }),
   mixdownStemsAligned: (paths: string[], outputPath: string, gains: number[], offsetsFrames: number[]) =>
     invoke<string>("mixdown_stems_aligned", { paths, outputPath, gains, offsetsFrames }),
-  processAudioTool: (inputPath: string, outputPath: string, operation: "denoise" | "dereverb" | "time_stretch" | "pitch_shift", intensity: number) =>
+  processAudioTool: (inputPath: string, outputPath: string, operation: "denoise" | "dereverb" | "time_stretch" | "pitch_shift" | "normalize", intensity: number) =>
     invoke<string>("process_audio_tool", { inputPath, outputPath, operation, intensity }),
+  analyzeAudio: (path: string) => invoke<AudioMetrics>("analyze_audio", { path }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;
