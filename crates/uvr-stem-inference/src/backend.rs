@@ -3,7 +3,7 @@
 use ndarray::{Array4, ArrayD};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use uvr_stem_core::{Error, Result};
+use uvr_stem_core::{Error, Result, StemKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -63,9 +63,15 @@ pub struct BackendCapabilities {
     pub providers: Vec<DeviceKind>,
 }
 
+#[derive(Debug)]
+pub struct BackendOutput {
+    pub stem: StemKind,
+    pub tensor: ArrayD<f32>,
+}
+
 pub trait BackendSession: Send {
     fn capabilities(&self) -> &BackendCapabilities;
-    fn run(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>>;
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<BackendOutput>>;
 }
 
 pub trait InferenceBackend: Send + Sync {
@@ -83,6 +89,13 @@ impl BackendRegistry {
         Self {
             backends: Vec::new(),
         }
+    }
+
+    pub fn with_defaults() -> Self {
+        let mut registry = Self::new();
+        registry.register(Box::new(MdxBackend::new()));
+        registry.register(Box::new(DemucsBackend::new()));
+        registry
     }
 
     pub fn register(&mut self, backend: Box<dyn InferenceBackend>) {
@@ -122,19 +135,112 @@ impl BackendSession for MdxBackendSession {
         &self.capabilities
     }
 
-    fn run(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>> {
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<BackendOutput>> {
         let input_name = self
             .session
             .input_names
             .first()
             .cloned()
             .ok_or_else(|| Error::Inference("MDX backend exposes no input tensor".into()))?;
+        let names = [StemKind::VOCALS, StemKind::INSTRUMENTAL];
         Ok(self
             .session
             .run_f32(&input_name, input)?
             .into_iter()
-            .map(|(_, output)| output)
+            .enumerate()
+            .map(|(index, (_, tensor))| BackendOutput {
+                stem: StemKind::new(names.get(index).copied().unwrap_or(StemKind::OTHER)),
+                tensor,
+            })
             .collect())
+    }
+}
+
+struct DemucsBackendSession {
+    session: crate::session::InferenceSession,
+    capabilities: BackendCapabilities,
+}
+
+impl BackendSession for DemucsBackendSession {
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<BackendOutput>> {
+        let input_name = self
+            .session
+            .input_names
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::Inference("Demucs backend exposes no input tensor".into()))?;
+        let outputs = self.session.run_f32(&input_name, input)?;
+        if outputs.len() != 4 {
+            return Err(Error::Unsupported(format!(
+                "Demucs model must expose exactly four outputs, found {}",
+                outputs.len()
+            )));
+        }
+        let names = [
+            StemKind::VOCALS,
+            StemKind::DRUMS,
+            StemKind::BASS,
+            StemKind::OTHER,
+        ];
+        Ok(outputs
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, tensor))| BackendOutput {
+                stem: StemKind::new(names[index]),
+                tensor,
+            })
+            .collect())
+    }
+}
+
+pub struct DemucsBackend {
+    capabilities: BackendCapabilities,
+}
+
+impl DemucsBackend {
+    pub fn new() -> Self {
+        Self {
+            capabilities: BackendCapabilities {
+                architecture: Architecture::Demucs,
+                min_stems: 4,
+                max_stems: 4,
+                supports_progress: true,
+                supports_cancellation: true,
+                providers: vec![DeviceKind::Cpu, DeviceKind::Cuda],
+            },
+        }
+    }
+}
+
+impl Default for DemucsBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InferenceBackend for DemucsBackend {
+    fn architecture(&self) -> Architecture {
+        Architecture::Demucs
+    }
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+    fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>> {
+        let session = crate::session::InferenceSession::load_with_policy(path, policy)?;
+        if session.output_names.len() != 4 {
+            return Err(Error::Unsupported(format!(
+                "Demucs requires a four-stem ONNX graph; found {} outputs",
+                session.output_names.len()
+            )));
+        }
+        Ok(Box::new(DemucsBackendSession {
+            session,
+            capabilities: self.capabilities.clone(),
+        }))
     }
 }
 
@@ -353,5 +459,12 @@ mod tests {
         assert_eq!(capabilities.max_stems, 2);
         assert!(capabilities.supports_progress);
         assert!(capabilities.supports_cancellation);
+    }
+
+    #[test]
+    fn default_registry_exposes_strict_four_stem_demucs_capabilities() {
+        let registry = BackendRegistry::with_defaults();
+        let capabilities = registry.get(Architecture::Demucs).unwrap().capabilities();
+        assert_eq!((capabilities.min_stems, capabilities.max_stems), (4, 4));
     }
 }
