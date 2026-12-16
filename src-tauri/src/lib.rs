@@ -436,6 +436,14 @@ struct SubmitJobArgs {
     #[serde(default)]
     export_stems: ExportStemsChoice,
     sample_seconds: Option<u64>,
+    #[serde(default = "default_filename_template")]
+    filename_template: String,
+    #[serde(default)]
+    separate_job_folder: bool,
+}
+
+fn default_filename_template() -> String {
+    "{name}".into()
 }
 
 fn default_cpu_fallback() -> bool {
@@ -549,6 +557,8 @@ fn submit_job(
             ExportStemsChoice::Instrumental => uvr_stem_pipeline::jobs::ExportStems::Instrumental,
         },
         sample_seconds: args.sample_seconds,
+        filename_template: args.filename_template,
+        separate_job_folder: args.separate_job_folder,
     };
     let mut resampled_frames = 44100u64 * 300;
     if let Ok(decoded) = uvr_stem_audio::decode_file(&std::path::PathBuf::from(&req.input_path)) {

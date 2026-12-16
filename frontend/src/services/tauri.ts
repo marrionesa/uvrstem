@@ -148,6 +148,8 @@ export interface SubmitJobArgs {
   cpuFallback?: boolean;
   exportStems?: "both" | "vocals" | "instrumental";
   sampleSeconds?: number | null;
+  filenameTemplate?: string;
+  separateJobFolder?: boolean;
 }
 
 export const api = {

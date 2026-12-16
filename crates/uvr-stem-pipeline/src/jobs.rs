@@ -62,6 +62,14 @@ pub struct JobRequest {
     pub export_stems: ExportStems,
     /// When set, only the first N seconds of the input are processed.
     pub sample_seconds: Option<u64>,
+    #[serde(default = "default_filename_template")]
+    pub filename_template: String,
+    #[serde(default)]
+    pub separate_job_folder: bool,
+}
+
+fn default_filename_template() -> String {
+    "{name}".into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -488,6 +496,7 @@ fn preview_frame_count(
         .min(available_frames)
 }
 
+#[cfg(test)]
 fn output_base_name(input: &std::path::Path, is_preview: bool) -> String {
     let base = input
         .file_stem()
@@ -592,9 +601,28 @@ fn run_job(
     // 5. Export primary + secondary (mix - source) stems
     check_cancel(cancel)?;
     set_progress("export", 0.90);
-    let out_dir = PathBuf::from(&request.output_dir);
+    let mut out_dir = PathBuf::from(&request.output_dir);
+    if request.separate_job_folder {
+        let job_folder = format!(
+            "{}_job_{}",
+            input
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("output"),
+            job_id
+        );
+        out_dir = out_dir.join(job_folder);
+    }
     std::fs::create_dir_all(&out_dir)?;
-    let base = output_base_name(&input, request.sample_seconds.is_some());
+    let base = uvr_stem_formats::naming::expand_filename_template(
+        &request.filename_template,
+        input
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .unwrap_or("output"),
+        request.sample_seconds.is_some(),
+    )
+    .map_err(Error::Pipeline)?;
 
     let source_vec = source
         .as_slice()
@@ -766,6 +794,8 @@ mod tests {
             use_gpu: false,
             export_stems: ExportStems::Both,
             sample_seconds: None,
+            filename_template: "{name}".into(),
+            separate_job_folder: false,
         }
     }
 

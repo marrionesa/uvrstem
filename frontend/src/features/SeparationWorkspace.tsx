@@ -18,6 +18,12 @@ interface ProcessingPreferences {
   overlap: number;
   bitrate: number;
   modelId: string;
+  useGpu: boolean;
+  cpuFallback: boolean;
+  stemSelection: "both" | "vocals" | "instrumental";
+  sampleMode: boolean;
+  filenameTemplate: string;
+  separateJobFolder: boolean;
 }
 
 interface ProcessingPreset {
@@ -39,6 +45,12 @@ const DEFAULT_PREFERENCES: ProcessingPreferences = {
   overlap: 0.25,
   bitrate: 320,
   modelId: "",
+  useGpu: false,
+  cpuFallback: true,
+  stemSelection: "both",
+  sampleMode: false,
+  filenameTemplate: "{name}",
+  separateJobFolder: false,
 };
 
 function isSupportedAudioPath(path: string): boolean {
@@ -65,7 +77,13 @@ function isProcessingPreferences(value: unknown): value is ProcessingPreferences
     && [0, 0.25, 0.5, 0.75].includes(value.overlap)
     && typeof value.bitrate === "number"
     && [128, 192, 256, 320].includes(value.bitrate)
-    && typeof value.modelId === "string";
+    && typeof value.modelId === "string"
+    && typeof value.useGpu === "boolean"
+    && typeof value.cpuFallback === "boolean"
+    && (value.stemSelection === "both" || value.stemSelection === "vocals" || value.stemSelection === "instrumental")
+    && typeof value.sampleMode === "boolean"
+    && typeof value.filenameTemplate === "string"
+    && typeof value.separateJobFolder === "boolean";
 }
 
 function isProcessingPreset(value: unknown): value is ProcessingPreset {
@@ -293,6 +311,8 @@ export default function SeparationWorkspace() {
             cpuFallback,
             exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
             sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
+            filenameTemplate: preferences.filenameTemplate,
+            separateJobFolder: preferences.separateJobFolder,
           });
           submittedPaths.add(inputPath);
         } catch (cause) {
@@ -318,9 +338,16 @@ export default function SeparationWorkspace() {
     }
 
     const id = crypto.randomUUID();
+    const presetPreferences = {
+      ...preferences,
+      useGpu,
+      cpuFallback,
+      stemSelection: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
+      sampleMode,
+    } as ProcessingPreferences;
     setStoredData((current) => ({
       ...current,
-      presets: [...current.presets, { id, name, preferences: { ...current.preferences } }],
+      presets: [...current.presets, { id, name, preferences: presetPreferences }],
       selectedPresetId: id,
     }));
     setPresetName("");
@@ -340,6 +367,11 @@ export default function SeparationWorkspace() {
       preferences: { ...preset.preferences },
       selectedPresetId: id,
     }));
+    setUseGpu(preset.preferences.useGpu);
+    setCpuFallback(preset.preferences.cpuFallback);
+    setVocalsOnly(preset.preferences.stemSelection === "vocals");
+    setInstrumentalOnly(preset.preferences.stemSelection === "instrumental");
+    setSampleMode(preset.preferences.sampleMode);
   }
 
   function deleteSelectedPreset() {
@@ -474,6 +506,14 @@ export default function SeparationWorkspace() {
         <label><span>{t("overlapLabel")}</span><select value={preferences.overlap} onChange={(e) => updatePreference("overlap", Number(e.target.value))}>
           <option value={0}>0</option><option value={0.25}>0.25</option><option value={0.5}>0.50</option><option value={0.75}>0.75</option>
         </select></label>
+      </section>
+
+      <section className="card space-y-3">
+        <h2 className="text-sm font-semibold">{t("outputOrganization")}</h2>
+        <label className="block text-xs text-slate-400">{t("filenameTemplate")}
+          <input className="input mt-1 w-full" value={preferences.filenameTemplate} onChange={(event) => updatePreference("filenameTemplate", event.target.value)} placeholder="{name}" />
+        </label>
+        <label className="text-xs text-slate-400"><input type="checkbox" checked={preferences.separateJobFolder} onChange={(event) => updatePreference("separateJobFolder", event.target.checked)} /> {t("separateJobFolder")}</label>
       </section>
 
       <section className="compact-model-options">

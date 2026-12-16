@@ -11,6 +11,7 @@ description = "MDX audio separation pipeline and job queue for UVR Stem"
 uvr-stem-core.workspace = true
 uvr-stem-audio.workspace = true
 uvr-stem-dsp.workspace = true
+uvr-stem-formats.workspace = true
 ndarray.workspace = true
 rustfft.workspace = true
 serde.workspace = true

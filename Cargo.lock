@@ -5472,6 +5472,7 @@ dependencies = [
  "uvr-stem-audio",
  "uvr-stem-core",
  "uvr-stem-dsp",
+ "uvr-stem-formats",
  "uvr-stem-inference",
  "uvr-stem-models",
 ]
