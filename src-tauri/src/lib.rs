@@ -359,6 +359,33 @@ fn mixdown_stems_aligned(
 }
 
 #[tauri::command]
+fn process_audio_tool(
+    input_path: String,
+    output_path: String,
+    operation: String,
+    intensity: f32,
+) -> Result<String, String> {
+    let input = uvr_stem_audio::decode_file(&PathBuf::from(&input_path)).map_err(app_error)?;
+    let processed = match operation.as_str() {
+        "denoise" => uvr_stem_audio::denoise(&input, intensity),
+        "dereverb" => uvr_stem_audio::dereverb(&input, intensity),
+        _ => return Err("unsupported audio tool; use denoise or dereverb".into()),
+    }
+    .map_err(app_error)?;
+    let temporary = PathBuf::from(&output_path).with_extension("wav.part");
+    uvr_stem_audio::encode_file(
+        &processed,
+        &temporary,
+        uvr_stem_audio::ExportFormat::Wav,
+        uvr_stem_audio::WavBitDepth::F32,
+        320,
+    )
+    .map_err(app_error)?;
+    std::fs::rename(&temporary, &output_path).map_err(|e| e.to_string())?;
+    Ok(output_path)
+}
+
+#[tauri::command]
 fn download_model(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -710,6 +737,7 @@ pub fn run() {
             audio_peaks,
             mixdown_stems,
             mixdown_stems_aligned,
+            process_audio_tool,
             diagnostic_report,
             estimate_segment_memory,
             estimate_job_memory,

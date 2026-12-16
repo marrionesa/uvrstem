@@ -174,6 +174,8 @@ export const api = {
   mixdownStems: (paths: string[], outputPath: string, gains: number[]) => invoke<string>("mixdown_stems", { paths, outputPath, gains }),
   mixdownStemsAligned: (paths: string[], outputPath: string, gains: number[], offsetsFrames: number[]) =>
     invoke<string>("mixdown_stems_aligned", { paths, outputPath, gains, offsetsFrames }),
+  processAudioTool: (inputPath: string, outputPath: string, operation: "denoise" | "dereverb", intensity: number) =>
+    invoke<string>("process_audio_tool", { inputPath, outputPath, operation, intensity }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;
