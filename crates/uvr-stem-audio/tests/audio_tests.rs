@@ -77,6 +77,20 @@ fn waveform_peaks_can_be_generated_from_a_decoded_audio_file() {
 }
 
 #[test]
+fn streamed_waveform_keeps_peak_count_bounded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("streamed.wav");
+    let input = sine(2, 1.0, 44100, 440.0);
+    encode_file(&input, &path, ExportFormat::Wav, WavBitDepth::F32, 320).unwrap();
+
+    let waveform = uvr_stem_audio::waveform_peaks_from_file(&path, 10_000).unwrap();
+    assert!(waveform.peaks.len() <= 4096);
+    assert_eq!(waveform.sample_rate, 44100);
+    assert_eq!(waveform.frames, 44100);
+    assert!(waveform.peaks.iter().all(|peak| peak.is_finite()));
+}
+
+#[test]
 fn test_wav_roundtrip_16bit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("t16.wav");

@@ -197,3 +197,105 @@ pub fn waveform_peaks(audio: &DecodedAudio, bucket_count: usize) -> Result<Vec<f
     }
     Ok(peaks)
 }
+
+#[derive(Debug, Clone)]
+pub struct StreamedWaveform {
+    pub sample_rate: u32,
+    pub frames: u64,
+    pub peaks: Vec<f32>,
+}
+
+/// Decode packets while retaining only bounded peak buckets.
+pub fn waveform_peaks_from_file(
+    path: &std::path::Path,
+    bucket_count: usize,
+) -> Result<StreamedWaveform> {
+    use symphonia::core::audio::SampleBuffer;
+    use symphonia::core::codecs::DecoderOptions;
+    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+    use symphonia::core::probe::Hint;
+
+    if bucket_count == 0 {
+        return Err(Error::Decode(
+            "waveform requires at least one bucket".into(),
+        ));
+    }
+    let src = std::fs::File::open(path)
+        .map_err(|e| Error::Decode(format!("cannot open {}: {e}", path.display())))?;
+    let mss = MediaSourceStream::new(Box::new(src), Default::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| Error::Decode(format!("probe failed: {e}")))?;
+    let mut format = probed.format;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|track| track.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
+        .ok_or_else(|| Error::Decode("no audio track".into()))?
+        .clone();
+    let sample_rate = track
+        .codec_params
+        .sample_rate
+        .ok_or_else(|| Error::Decode("unsupported audio: unknown sample rate".into()))?;
+    let total_frames = track.codec_params.n_frames.ok_or_else(|| {
+        Error::Decode(
+            "unsupported audio: duration is unavailable for bounded waveform generation".into(),
+        )
+    })?;
+    if total_frames == 0 {
+        return Err(Error::Decode("audio track contains no frames".into()));
+    }
+    let count = (bucket_count as u64).min(total_frames).min(4096) as usize;
+    let mut peaks = vec![0.0f32; count];
+    let mut decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| Error::Decode(format!("decoder init: {e}")))?;
+    let mut frame_offset = 0u64;
+    loop {
+        let packet = match format.next_packet() {
+            Ok(packet) => packet,
+            Err(symphonia::core::errors::Error::IoError(ref e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                break
+            }
+            Err(symphonia::core::errors::Error::ResetRequired) => {
+                return Err(Error::Decode("stream reset required".into()))
+            }
+            Err(e) => return Err(Error::Decode(format!("packet error: {e}"))),
+        };
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let spec = *decoded.spec();
+                let channels = spec.channels.count();
+                let mut samples = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
+                samples.copy_interleaved_ref(decoded);
+                for (index, sample) in samples.samples().iter().enumerate() {
+                    let frame = frame_offset + (index / channels) as u64;
+                    let bucket =
+                        ((frame * count as u64) / total_frames).min(count as u64 - 1) as usize;
+                    peaks[bucket] = peaks[bucket].max(sample.abs());
+                }
+                frame_offset += (samples.samples().len() / channels) as u64;
+            }
+            Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
+            Err(e) => return Err(Error::Decode(format!("decode error: {e}"))),
+        }
+    }
+    Ok(StreamedWaveform {
+        sample_rate,
+        frames: frame_offset.min(total_frames),
+        peaks,
+    })
+}
