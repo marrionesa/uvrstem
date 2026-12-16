@@ -1,8 +1,11 @@
 //! Provider (device) detection for ONNX Runtime.
 
-use serde::Serialize;
+use ndarray::{Array4, ArrayD};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use uvr_stem_core::{Error, Result};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceKind {
     Cpu,
@@ -39,6 +42,141 @@ pub struct ProviderStatus {
 pub struct ProviderPolicy {
     pub requested: DeviceKind,
     pub allow_cpu_fallback: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Architecture {
+    Mdx,
+    MdxC,
+    Vr,
+    Demucs,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackendCapabilities {
+    pub architecture: Architecture,
+    pub min_stems: usize,
+    pub max_stems: usize,
+    pub supports_progress: bool,
+    pub supports_cancellation: bool,
+    pub providers: Vec<DeviceKind>,
+}
+
+pub trait BackendSession: Send {
+    fn capabilities(&self) -> &BackendCapabilities;
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>>;
+}
+
+pub trait InferenceBackend: Send + Sync {
+    fn architecture(&self) -> Architecture;
+    fn capabilities(&self) -> &BackendCapabilities;
+    fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>>;
+}
+
+pub struct BackendRegistry {
+    backends: Vec<Box<dyn InferenceBackend>>,
+}
+
+impl BackendRegistry {
+    pub fn new() -> Self {
+        Self {
+            backends: Vec::new(),
+        }
+    }
+
+    pub fn register(&mut self, backend: Box<dyn InferenceBackend>) {
+        self.backends
+            .retain(|existing| existing.architecture() != backend.architecture());
+        self.backends.push(backend);
+    }
+
+    pub fn get(&self, architecture: Architecture) -> Option<&dyn InferenceBackend> {
+        self.backends
+            .iter()
+            .find(|backend| backend.architecture() == architecture)
+            .map(|backend| backend.as_ref())
+    }
+
+    pub fn capabilities(&self) -> Vec<BackendCapabilities> {
+        self.backends
+            .iter()
+            .map(|backend| backend.capabilities().clone())
+            .collect()
+    }
+}
+
+impl Default for BackendRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+struct MdxBackendSession {
+    session: crate::session::InferenceSession,
+    capabilities: BackendCapabilities,
+}
+
+impl BackendSession for MdxBackendSession {
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<ArrayD<f32>>> {
+        let input_name = self
+            .session
+            .input_names
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::Inference("MDX backend exposes no input tensor".into()))?;
+        Ok(self
+            .session
+            .run_f32(&input_name, input)?
+            .into_iter()
+            .map(|(_, output)| output)
+            .collect())
+    }
+}
+
+pub struct MdxBackend {
+    capabilities: BackendCapabilities,
+}
+
+impl MdxBackend {
+    pub fn new() -> Self {
+        Self {
+            capabilities: BackendCapabilities {
+                architecture: Architecture::Mdx,
+                min_stems: 2,
+                max_stems: 2,
+                supports_progress: true,
+                supports_cancellation: true,
+                providers: vec![DeviceKind::Cpu, DeviceKind::Cuda],
+            },
+        }
+    }
+}
+
+impl Default for MdxBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InferenceBackend for MdxBackend {
+    fn architecture(&self) -> Architecture {
+        Architecture::Mdx
+    }
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+    fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>> {
+        let session = crate::session::InferenceSession::load_with_policy(path, policy)?;
+        Ok(Box::new(MdxBackendSession {
+            session,
+            capabilities: self.capabilities.clone(),
+        }))
+    }
 }
 
 impl ProviderPolicy {
@@ -204,5 +342,16 @@ mod tests {
             .resolve();
             assert!(resolved.is_err());
         }
+    }
+
+    #[test]
+    fn registry_exposes_mdx_capabilities_through_the_common_contract() {
+        let mut registry = BackendRegistry::new();
+        registry.register(Box::new(MdxBackend::new()));
+        let capabilities = registry.get(Architecture::Mdx).unwrap().capabilities();
+        assert_eq!(capabilities.min_stems, 2);
+        assert_eq!(capabilities.max_stems, 2);
+        assert!(capabilities.supports_progress);
+        assert!(capabilities.supports_cancellation);
     }
 }
