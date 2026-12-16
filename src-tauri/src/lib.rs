@@ -400,6 +400,29 @@ fn analyze_audio(path: String) -> Result<uvr_stem_audio::AudioMetrics, String> {
 }
 
 #[tauri::command]
+fn convert_audio_batch(
+    input_paths: Vec<String>,
+    output_dir: String,
+    format: String,
+    mp3_bitrate: u32,
+) -> Result<uvr_stem_audio::BatchConversionResult, String> {
+    let export_format = uvr_stem_audio::ExportFormat::from_str_ext(&format)
+        .ok_or_else(|| "unsupported batch format; use wav, flac, or mp3".to_string())?;
+    let paths = input_paths
+        .into_iter()
+        .map(PathBuf::from)
+        .collect::<Vec<_>>();
+    uvr_stem_audio::convert_batch(
+        &paths,
+        &PathBuf::from(output_dir),
+        export_format,
+        mp3_bitrate,
+        &std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+    .map_err(app_error)
+}
+
+#[tauri::command]
 fn download_model(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -753,6 +776,7 @@ pub fn run() {
             mixdown_stems_aligned,
             process_audio_tool,
             analyze_audio,
+            convert_audio_batch,
             diagnostic_report,
             estimate_segment_memory,
             estimate_job_memory,

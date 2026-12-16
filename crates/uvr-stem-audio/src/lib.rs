@@ -1,12 +1,14 @@
 //! Native audio engine: decoding, encoding, resampling, buffer types.
 
 pub mod analysis;
+pub mod batch;
 pub mod decode;
 pub mod effects;
 pub mod encode;
 pub mod resample;
 
 pub use analysis::{analyze, normalize_loudness, AudioMetrics};
+pub use batch::{convert_batch, BatchConversionResult, BatchItemResult};
 pub use decode::{decode_file, waveform_peaks_from_file, DecodedAudio, StreamedWaveform};
 pub use effects::{denoise, dereverb};
 pub use encode::{encode_file, ExportFormat, WavBitDepth};

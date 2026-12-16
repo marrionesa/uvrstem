@@ -107,6 +107,10 @@ export interface AudioWaveform {
 export interface AudioMetrics {
   peak: number; rms: number; lufs: number; clipped_samples: number; frames: number; sample_rate: number;
 }
+export interface BatchConversionResult {
+  items: Array<{ input: string; output: string | null; error: string | null }>;
+  cancelled: boolean;
+}
 
 export interface ResourceEstimateReport {
   estimate: {
@@ -180,6 +184,8 @@ export const api = {
   processAudioTool: (inputPath: string, outputPath: string, operation: "denoise" | "dereverb" | "time_stretch" | "pitch_shift" | "normalize", intensity: number) =>
     invoke<string>("process_audio_tool", { inputPath, outputPath, operation, intensity }),
   analyzeAudio: (path: string) => invoke<AudioMetrics>("analyze_audio", { path }),
+  convertAudioBatch: (inputPaths: string[], outputDir: string, format: "wav" | "flac" | "mp3", mp3Bitrate = 320) =>
+    invoke<BatchConversionResult>("convert_audio_batch", { inputPaths, outputDir, format, mp3Bitrate }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;

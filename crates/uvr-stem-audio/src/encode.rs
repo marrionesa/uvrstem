@@ -20,6 +20,14 @@ pub enum WavBitDepth {
 }
 
 impl ExportFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Wav => "wav",
+            Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+        }
+    }
+
     pub fn from_str_ext(ext: &str) -> Option<Self> {
         match ext.to_ascii_lowercase().as_str() {
             "wav" => Some(Self::Wav),
