@@ -414,6 +414,7 @@ pub fn download_model(
         catalog_version: Some(1),
         validation: crate::catalog::ModelValidation::NotValidated,
         validation_message: None,
+        stem_capabilities: vec!["Vocals".into(), "Instrumental".into()],
         notes: format!("catalog_id:{model_id}"),
     };
     let manifest = crate::manifest::ModelManifest {

@@ -99,6 +99,12 @@ body,
 .compact-settings label > span, .model-choice > label, .saved-settings > label { @apply mb-1 block text-center text-[10px] tracking-wide text-cyan-400; }
 .compact-settings select, .model-select-row select, .saved-settings select, .bitrate-row select { @apply h-9 w-full rounded border border-cyan-900/80 bg-[#091320] px-2 text-sm text-slate-200 focus:border-cyan-400 focus:outline-none; }
 .compact-model-options { @apply mt-4 grid grid-cols-[1.2fr_1.1fr_1fr] items-end gap-3; }
+.compact-output-settings { @apply mt-3 grid grid-cols-[1fr_2fr_auto] items-end gap-3 border-t border-cyan-950/70 pt-3; }
+.compact-output-title { @apply col-span-full text-[10px] uppercase tracking-wide text-cyan-400; }
+.compact-output-settings label > span { @apply mb-1 block text-[10px] tracking-wide text-cyan-400; }
+.compact-output-settings input[type="text"], .compact-output-settings input:not([type]), .compact-output-settings select { @apply h-9 w-full rounded border border-cyan-900/80 bg-[#091320] px-2 text-sm text-slate-200 focus:border-cyan-400 focus:outline-none; }
+.compact-output-settings .compact-checkbox { @apply flex items-center gap-1 whitespace-nowrap pb-2 text-[11px] text-slate-400; }
+.compact-output-settings .compact-checkbox input { @apply accent-cyan-400; }
 .model-choice > label, .saved-settings > label { @apply text-left; }
 .saved-settings { @apply grid gap-2; }
 .preset-actions { @apply grid grid-cols-2 gap-1; }
@@ -127,5 +133,8 @@ body,
   .file-label { @apply text-xs; }
   .compact-settings { @apply grid-cols-2; }
   .compact-model-options { @apply grid-cols-2 gap-3; }
+  .compact-output-settings { @apply grid-cols-1 items-start gap-2; }
+  .compact-output-title { @apply col-span-1; }
+  .compact-output-settings .compact-checkbox { @apply pb-0; }
   .saved-settings { @apply col-span-2; }
 }

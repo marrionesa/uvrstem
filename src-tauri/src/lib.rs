@@ -452,6 +452,8 @@ struct SubmitJobArgs {
     filename_template: String,
     #[serde(default)]
     separate_job_folder: bool,
+    #[serde(default)]
+    workflow: Option<uvr_stem_pipeline::ProcessingWorkflow>,
 }
 
 fn default_filename_template() -> String {
@@ -571,6 +573,7 @@ fn submit_job(
         sample_seconds: args.sample_seconds,
         filename_template: args.filename_template,
         separate_job_folder: args.separate_job_folder,
+        workflow: args.workflow,
     };
     let mut resampled_frames = 44100u64 * 300;
     if let Ok(decoded) = uvr_stem_audio::decode_file(&std::path::PathBuf::from(&req.input_path)) {

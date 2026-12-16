@@ -1,6 +1,7 @@
 //! Job queue with progress events and cancellation (frontend never blocks).
 
 use crossbeam_channel::Sender;
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -12,6 +13,7 @@ use uvr_stem_audio::{decode_file, encode_file, ExportFormat, WavBitDepth};
 use uvr_stem_core::{Error, Result};
 
 use crate::mdx::{MdxParams, MdxSeparator};
+use crate::workflow::ProcessingWorkflow;
 
 pub const MAX_PREVIEW_SECONDS: u64 = 30;
 
@@ -66,6 +68,8 @@ pub struct JobRequest {
     pub filename_template: String,
     #[serde(default)]
     pub separate_job_folder: bool,
+    #[serde(default)]
+    pub workflow: Option<ProcessingWorkflow>,
 }
 
 fn default_filename_template() -> String {
@@ -334,6 +338,9 @@ impl JobQueue {
         event_tx: Sender<JobEvent>,
         estimated_bytes: u64,
     ) -> std::result::Result<u64, String> {
+        if let Some(workflow) = &request.workflow {
+            workflow.validate().map_err(|error| error.to_string())?;
+        }
         let id = self.counter.fetch_add(1, Ordering::SeqCst) + 1;
         let handle = Arc::new(JobHandle {
             id,
@@ -615,7 +622,11 @@ fn run_job(
     }
     std::fs::create_dir_all(&out_dir)?;
     let base = uvr_stem_formats::naming::expand_filename_template(
-        &request.filename_template,
+        if request.filename_template.trim().is_empty() {
+            "{name}"
+        } else {
+            &request.filename_template
+        },
         input
             .file_stem()
             .and_then(|name| name.to_str())
@@ -628,11 +639,69 @@ fn run_job(
         .as_slice()
         .ok_or_else(|| Error::Pipeline("source not contiguous".into()))?
         .to_vec();
-    let secondary = mix.to_owned() - source;
+    let secondary = mix.to_owned() - source.to_owned();
     let secondary_vec = secondary
         .as_slice()
         .ok_or_else(|| Error::Pipeline("secondary not contiguous".into()))?
         .to_vec();
+
+    // Execute optional secondary stages after the primary separation. Each
+    // stage receives only the requested stem and its original outputs remain
+    // available for later stages and final export.
+    let mut workflow_stems: HashMap<String, Array2<f32>> = HashMap::from([
+        ("Vocals".into(), source.to_owned()),
+        ("Instrumental".into(), secondary.to_owned()),
+    ]);
+    let mut workflow_outputs: Vec<(String, Vec<f32>)> = Vec::new();
+    if let Some(workflow) = &request.workflow {
+        set_progress("workflow", 0.76);
+        for (index, stage) in workflow.stages.iter().enumerate() {
+            check_cancel(cancel)?;
+            let input_name = stage
+                .input_stems
+                .first()
+                .map(|stem| stem.name())
+                .ok_or_else(|| {
+                    Error::Pipeline(format!("stage '{}' has no input stem", stage.id))
+                })?;
+            let stage_mix = workflow_stems.get(input_name).cloned().ok_or_else(|| {
+                Error::Pipeline(format!(
+                    "stage '{}' input stem '{}' is unavailable",
+                    stage.id, input_name
+                ))
+            })?;
+            let stage_params = params_provider(&stage.model_id)?;
+            let mut stage_wrapper = session_factory(&stage.model_id)?;
+            let stage_separator =
+                MdxSeparator::new(stage_params, request.segment_size, request.overlap);
+            let refined = {
+                let mut predict = |spec: &ndarray::Array4<f32>| -> Result<ndarray::Array4<f32>> {
+                    check_cancel(cancel)?;
+                    stage_wrapper.run(spec)
+                };
+                stage_separator.demix(&stage_mix, &mut predict, &mut |progress| {
+                    set_progress(
+                        &format!("workflow:{}", stage.id),
+                        0.76 + ((index as f32 + progress) / workflow.stages.len() as f32) * 0.14,
+                    );
+                })?
+            };
+            let refined_name = stage
+                .output_stems
+                .first()
+                .map(|stem| stem.name())
+                .ok_or_else(|| Error::Pipeline(format!("stage '{}' has no output stem", stage.id)))?
+                .to_string();
+            workflow_stems.insert(refined_name.clone(), refined.to_owned());
+            workflow_outputs.push((
+                refined_name,
+                refined
+                    .as_slice()
+                    .ok_or_else(|| Error::Pipeline("workflow output not contiguous".into()))?
+                    .to_vec(),
+            ));
+        }
+    }
 
     let fmt = match request.export_format {
         ExportFormatChoice::Wav => ExportFormat::Wav,
@@ -640,11 +709,14 @@ fn run_job(
         ExportFormatChoice::Mp3 => ExportFormat::Mp3,
     };
 
-    let selected: Vec<(&str, Vec<f32>)> = match request.export_stems {
+    let mut selected: Vec<(&str, Vec<f32>)> = match request.export_stems {
         ExportStems::Both => vec![("Vocals", source_vec), ("Instrumental", secondary_vec)],
         ExportStems::Vocals => vec![("Vocals", source_vec)],
         ExportStems::Instrumental => vec![("Instrumental", secondary_vec)],
     };
+    for (name, data) in workflow_outputs {
+        selected.push((Box::leak(name.into_boxed_str()), data));
+    }
 
     let mut created_paths: Vec<PathBuf> = Vec::new();
     let mut temporary_paths: Vec<PathBuf> = Vec::new();
@@ -796,6 +868,7 @@ mod tests {
             sample_seconds: None,
             filename_template: "{name}".into(),
             separate_job_folder: false,
+            workflow: None,
         }
     }
 

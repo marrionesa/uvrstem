@@ -150,6 +150,12 @@ export interface SubmitJobArgs {
   sampleSeconds?: number | null;
   filenameTemplate?: string;
   separateJobFolder?: boolean;
+  workflow?: ProcessingWorkflow | null;
+}
+
+export interface ProcessingWorkflow {
+  name: string;
+  stages: Array<{ id: string; model_id: string; input_stems: string[]; output_stems: string[] }>;
 }
 
 export const api = {

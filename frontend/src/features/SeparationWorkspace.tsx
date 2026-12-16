@@ -50,7 +50,7 @@ const DEFAULT_PREFERENCES: ProcessingPreferences = {
   cpuFallback: true,
   stemSelection: "both",
   sampleMode: false,
-  filenameTemplate: "{name}",
+  filenameTemplate: "",
   separateJobFolder: false,
 };
 
@@ -153,6 +153,9 @@ export default function SeparationWorkspace() {
   const [vocalsOnly, setVocalsOnly] = useState(false);
   const [instrumentalOnly, setInstrumentalOnly] = useState(false);
   const [sampleMode, setSampleMode] = useState(false);
+  const [secondaryModelId, setSecondaryModelId] = useState("");
+  const [secondaryStem, setSecondaryStem] = useState("Vocals");
+  const [secondaryOutputStem, setSecondaryOutputStem] = useState("Vocals refined");
   const [estimatedMemoryBytes, setEstimatedMemoryBytes] = useState<number | null>(null);
   const [memoryEstimateError, setMemoryEstimateError] = useState("");
   const [resourceRecommendation, setResourceRecommendation] = useState("");
@@ -314,6 +317,10 @@ export default function SeparationWorkspace() {
             sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
             filenameTemplate: preferences.filenameTemplate,
             separateJobFolder: preferences.separateJobFolder,
+            workflow: secondaryModelId ? {
+              name: "Secondary refinement",
+              stages: [{ id: "secondary-refinement", model_id: secondaryModelId, input_stems: [secondaryStem], output_stems: [secondaryOutputStem] }],
+            } : null,
           });
           submittedPaths.add(inputPath);
         } catch (cause) {
@@ -509,12 +516,16 @@ export default function SeparationWorkspace() {
         </select></label>
       </section>
 
-      <section className="card space-y-3">
-        <h2 className="text-sm font-semibold">{t("outputOrganization")}</h2>
-        <label className="block text-xs text-slate-400">{t("filenameTemplate")}
-          <input className="input mt-1 w-full" value={preferences.filenameTemplate} onChange={(event) => updatePreference("filenameTemplate", event.target.value)} placeholder="{name}" />
-        </label>
-        <label className="text-xs text-slate-400"><input type="checkbox" checked={preferences.separateJobFolder} onChange={(event) => updatePreference("separateJobFolder", event.target.checked)} /> {t("separateJobFolder")}</label>
+      <section className="compact-output-settings">
+        <span className="compact-output-title">{t("outputOrganization")}</span>
+        <label><span>{t("filenameTemplate")}</span><input value={preferences.filenameTemplate} onChange={(event) => updatePreference("filenameTemplate", event.target.value)} placeholder="{name}" /></label>
+        <label className="compact-checkbox"><input type="checkbox" checked={preferences.separateJobFolder} onChange={(event) => updatePreference("separateJobFolder", event.target.checked)} /> {t("separateJobFolder")}</label>
+      </section>
+      <section className="compact-output-settings">
+        <span className="compact-output-title">{t("workflowStages")}</span>
+        <label><span>{t("secondaryModel")}</span><select value={secondaryModelId} onChange={(event) => setSecondaryModelId(event.target.value)}><option value="">{t("noSecondaryModel")}</option>{readyModels.filter((model) => model.id !== preferences.modelId).map((model) => <option key={model.id} value={model.id}>{model.display_name}</option>)}</select></label>
+        <label><span>{t("inputStem")}</span><select value={secondaryStem} onChange={(event) => setSecondaryStem(event.target.value)}><option>Vocals</option><option>Instrumental</option></select></label>
+        <label><span>{t("outputStem")}</span><input value={secondaryOutputStem} onChange={(event) => setSecondaryOutputStem(event.target.value)} /></label>
       </section>
 
       <section className="compact-model-options">

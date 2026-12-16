@@ -49,6 +49,8 @@ pub struct ModelEntry {
     pub validation: ModelValidation,
     #[serde(default)]
     pub validation_message: Option<String>,
+    #[serde(default)]
+    pub stem_capabilities: Vec<String>,
     pub notes: String,
 }
 
@@ -131,6 +133,7 @@ impl ModelCatalog {
             catalog_version: None,
             validation: ModelValidation::NotValidated,
             validation_message: None,
+            stem_capabilities: vec!["Vocals".into(), "Instrumental".into()],
             notes: String::new(),
         };
         self.models.push(entry);
