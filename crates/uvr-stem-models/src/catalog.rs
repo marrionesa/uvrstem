@@ -33,11 +33,18 @@ pub struct ModelEntry {
     pub arch: ModelArch,
     pub file: PathBuf,
     pub sha256: Option<String>,
+    /// Publisher checksum, distinct from the locally computed checksum.
+    #[serde(default)]
+    pub trusted_sha256: Option<String>,
     pub size_bytes: u64,
     pub primary_stem: String,
     pub compatible_cpu: bool,
     pub compatible_gpu: bool,
     pub status: ModelStatus,
+    #[serde(default)]
+    pub integrity: crate::manifest::IntegrityStatus,
+    #[serde(default)]
+    pub catalog_version: Option<u32>,
     pub notes: String,
 }
 
@@ -93,6 +100,7 @@ impl ModelCatalog {
             arch,
             file: path.to_path_buf(),
             sha256: Some(id),
+            trusted_sha256: None,
             size_bytes: meta.len(),
             primary_stem: "Vocals".into(),
             compatible_cpu: true,
@@ -101,6 +109,8 @@ impl ModelCatalog {
                 ModelArch::Mdx => ModelStatus::Ready,
                 _ => ModelStatus::NeedsConversion,
             },
+            integrity: crate::manifest::IntegrityStatus::Unverified,
+            catalog_version: None,
             notes: String::new(),
         };
         self.models.push(entry);

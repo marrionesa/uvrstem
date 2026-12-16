@@ -39,6 +39,7 @@ hex = "0.4"
 ureq = { version = "2.12", features = ["tls"] }
 tempfile = "3"
 crossbeam-channel = "0.5"
+ed25519-dalek = { version = "2.2", default-features = false, features = ["std"] }
 
 # Audio I/O
 symphonia = { version = "0.5", features = ["all"] }

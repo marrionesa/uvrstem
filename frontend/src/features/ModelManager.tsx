@@ -107,7 +107,8 @@ export default function ModelManager() {
         <h2 className="text-lg font-semibold">{t("availableModels")}</h2>
         <div className="grid gap-3 md:grid-cols-2">
           {available.map((model) => {
-            const installed = models.some((m) => m.notes === `catalog_id:${model.id}`);
+            const installedModel = models.find((m) => m.notes === `catalog_id:${model.id}`);
+            const installed = Boolean(installedModel);
             const progress = downloads[model.id];
             const percent = progress?.total_bytes ? Math.min(100, Math.round(progress.downloaded_bytes / progress.total_bytes * 100)) : null;
             const isDownloading = activeDownloadId === model.id;
@@ -122,6 +123,9 @@ export default function ModelManager() {
                   <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
                     {installed ? t("downloaded") : t("notDownloaded")}
                   </span>
+                  {installedModel && <span className={`rounded border px-1.5 py-0.5 text-[10px] ${installedModel.integrity === "verified" ? "border-emerald-700 text-emerald-300" : "border-amber-700 text-amber-300"}`}>
+                    {installedModel.integrity === "verified" ? t("integrityVerified") : t("integrityUnverified")}
+                  </span>}
                   <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
                     {model.parameter_compatible ? t("parameterCompatible") : t("notParameterCompatible")}
                   </span>

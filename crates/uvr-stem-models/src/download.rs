@@ -2,7 +2,7 @@
 
 use crate::catalog::{ModelArch, ModelCatalog, ModelEntry, ModelStatus};
 use serde::Serialize;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use uvr_stem_core::{Error, Result};
 
@@ -18,6 +18,7 @@ pub struct DownloadableModel {
     pub license: &'static str,
     pub usage_notes: &'static str,
     pub trusted_sha256: Option<&'static str>,
+    pub provenance: &'static str,
     pub parameter_compatible: bool,
     pub runtime_tested: bool,
     pub quality_evaluated: bool,
@@ -80,6 +81,7 @@ const fn curated_model(
         license: UPSTREAM_LICENSE,
         usage_notes: UPSTREAM_USAGE_NOTES,
         trusted_sha256: None,
+        provenance: UPSTREAM_RELEASE,
         parameter_compatible: true,
         runtime_tested,
         quality_evaluated: false,
@@ -231,6 +233,73 @@ fn url_for(id: &str) -> Option<&'static str> {
     }
 }
 
+const MAX_DOWNLOAD_ATTEMPTS: usize = 3;
+
+fn download_to_partial(
+    url: &str,
+    partial: &Path,
+    expected_size: u64,
+    model_id: &str,
+    progress: &impl Fn(ModelDownloadProgress),
+) -> Result<u64> {
+    let mut downloaded = std::fs::metadata(partial).map(|meta| meta.len()).unwrap_or(0);
+
+    for attempt in 1..=MAX_DOWNLOAD_ATTEMPTS {
+        let mut request = ureq::get(url);
+        if downloaded > 0 {
+            request = request.set("Range", &format!("bytes={downloaded}-"));
+        }
+        let response = match request.call() {
+            Ok(response) => response,
+            Err(_error) if attempt < MAX_DOWNLOAD_ATTEMPTS => continue,
+            Err(error) => return Err(Error::Model(format!("download request failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"))),
+        };
+
+        let resumed = downloaded > 0 && response.status() == 206;
+        if downloaded > 0 && !resumed {
+            downloaded = 0;
+        }
+        let total = response
+            .header("Content-Range")
+            .and_then(|value| value.rsplit('/').next())
+            .and_then(|value| value.parse::<u64>().ok())
+            .or_else(|| response.header("Content-Length").and_then(|value| value.parse::<u64>().ok()).map(|value| value + downloaded));
+        if let Some(size) = total {
+            verify_expected_size(expected_size, size, "upstream")?;
+        }
+        let mut file = if resumed {
+            let mut file = std::fs::OpenOptions::new().append(true).open(partial)?;
+            file.seek(SeekFrom::End(0))?;
+            file
+        } else {
+            std::fs::File::create(partial)?
+        };
+        progress(ModelDownloadProgress { model_id: model_id.into(), downloaded_bytes: downloaded, total_bytes: total });
+        let mut reader = response.into_reader();
+        let mut buf = [0u8; 256 * 1024];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    file.write_all(&buf[..n])?;
+                    downloaded += n as u64;
+                    progress(ModelDownloadProgress { model_id: model_id.into(), downloaded_bytes: downloaded, total_bytes: total });
+                }
+                Err(_error) if attempt < MAX_DOWNLOAD_ATTEMPTS => {
+                    file.sync_all()?;
+                    break;
+                }
+                Err(error) => return Err(Error::Model(format!("download read failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"))),
+            }
+        }
+        file.sync_all()?;
+        if downloaded == expected_size {
+            return Ok(downloaded);
+        }
+    }
+    Err(Error::Model(format!("download incomplete: expected {expected_size} bytes, received {downloaded}")))
+}
+
 pub fn list_downloadable() -> Vec<DownloadableModel> {
     CATALOG.to_vec()
 }
@@ -276,59 +345,11 @@ pub fn download_model(
         downloaded_bytes: 0,
         total_bytes: None,
     });
-    let response = ureq::get(url)
-        .call()
-        .map_err(|e| Error::Model(format!("download request failed: {e}")))?;
-    let total = response
-        .header("Content-Length")
-        .and_then(|v| v.parse::<u64>().ok());
-    if let Some(size) = total {
-        if let Err(error) = verify_expected_size(model.expected_size_bytes, size, "upstream") {
-            let _ = std::fs::remove_file(&partial);
-            return Err(error);
-        }
-    }
-    progress(ModelDownloadProgress {
-        model_id: model_id.into(),
-        downloaded_bytes: 0,
-        total_bytes: total,
-    });
-    let download_result = (|| -> Result<u64> {
-        let mut reader = response.into_reader();
-        let mut file = std::fs::File::create(&partial)?;
-        let mut buf = [0u8; 256 * 1024];
-        let mut downloaded = 0u64;
-        loop {
-            let n = reader
-                .read(&mut buf)
-                .map_err(|e| Error::Model(format!("download read failed: {e}")))?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n])?;
-            downloaded += n as u64;
-            progress(ModelDownloadProgress {
-                model_id: model_id.into(),
-                downloaded_bytes: downloaded,
-                total_bytes: total,
-            });
-        }
-        file.sync_all()?;
-        Ok(downloaded)
-    })();
-    let downloaded = match download_result {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let _ = std::fs::remove_file(&partial);
-            return Err(error);
-        }
-    };
+    let downloaded = download_to_partial(url, &partial, model.expected_size_bytes, model_id, &progress)?;
     if let Err(error) = verify_expected_size(model.expected_size_bytes, downloaded, "downloaded") {
-        let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
     if downloaded < 1024 * 1024 {
-        let _ = std::fs::remove_file(&partial);
         return Err(Error::Model(
             "downloaded file is too small to be a valid ONNX model".into(),
         ));
@@ -336,12 +357,10 @@ pub fn download_model(
     let sha256 = match crate::manifest::hash_file(&partial) {
         Ok(hash) => hash,
         Err(error) => {
-            let _ = std::fs::remove_file(&partial);
             return Err(error);
         }
     };
     if let Err(error) = verify_trusted_sha256(model.trusted_sha256, &sha256) {
-        let _ = std::fs::remove_file(&partial);
         return Err(error);
     }
     if let Err(error) = std::fs::rename(&partial, &target) {
@@ -353,14 +372,37 @@ pub fn download_model(
         display_name: model.display_name.into(),
         arch: model.arch,
         file: PathBuf::from(&target),
-        sha256: Some(sha256),
+        sha256: Some(sha256.clone()),
+        trusted_sha256: model.trusted_sha256.map(str::to_owned),
         size_bytes: downloaded,
         primary_stem: model.primary_stem.into(),
         compatible_cpu: true,
         compatible_gpu: true,
         status: ModelStatus::Ready,
+        integrity: crate::manifest::IntegrityStatus::Unverified,
+        catalog_version: Some(1),
         notes: format!("catalog_id:{model_id}"),
     };
+    let manifest = crate::manifest::ModelManifest {
+        id: entry.id.clone(),
+        display_name: entry.display_name.clone(),
+        architecture: entry.arch.as_str().into(),
+        file: target.to_string_lossy().into_owned(),
+        sha256: sha256.clone(),
+        trusted_sha256: model.trusted_sha256.map(str::to_owned),
+        size_bytes: downloaded,
+        source: model.provenance.into(),
+        added_at: chrono_like_timestamp(),
+        provenance: crate::manifest::Provenance::Downloaded { url: url.into() },
+        catalog_version: Some(1),
+    };
+    if let Err(error) = crate::manifest::write_manifest(
+        &target.with_extension("manifest.json"),
+        &manifest,
+    ) {
+        let _ = std::fs::remove_file(&target);
+        return Err(error);
+    }
     if let Some(index) = catalog
         .models
         .iter()
@@ -375,6 +417,12 @@ pub fn download_model(
         return Err(e);
     }
     Ok(entry)
+}
+
+fn chrono_like_timestamp() -> String {
+    // Keep the manifest deterministic and dependency-free while recording that
+    // it was generated by this catalog version.
+    "catalog-v1".into()
 }
 
 #[cfg(test)]

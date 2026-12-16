@@ -40,11 +40,14 @@ export interface ModelEntry {
   arch: "mdx" | "mdxc" | "vr" | "demucs";
   file: string;
   sha256: string | null;
+  trusted_sha256: string | null;
   size_bytes: number;
   primary_stem: string;
   compatible_cpu: boolean;
   compatible_gpu: boolean;
   status: "ready" | "needs_conversion" | "blocked";
+  integrity: "verified" | "unverified" | "mismatch";
+  catalog_version: number | null;
   notes: string;
 }
 
