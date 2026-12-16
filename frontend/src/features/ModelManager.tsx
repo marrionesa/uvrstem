@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { api, DownloadableModel, ModelDownloadProgress, openExternalUrl, pickFile } from "../services/tauri";
 import { useI18n } from "../i18n";
@@ -21,6 +21,22 @@ export default function ModelManager() {
   const [downloads, setDownloads] = useState<Record<string, ModelDownloadProgress>>({});
   const [activeDownloadId, setActiveDownloadId] = useState<string | null>(null);
   const [progressListenerReady, setProgressListenerReady] = useState(false);
+  const [query, setQuery] = useState("");
+  const [archFilter, setArchFilter] = useState("all");
+  const [downloadFilter, setDownloadFilter] = useState("all");
+  const [sort, setSort] = useState("name");
+
+  const filteredAvailable = useMemo(() => available
+    .filter((model) => {
+      const installed = models.some((entry) => entry.notes === `catalog_id:${model.id}`);
+      return model.display_name.toLowerCase().includes(query.toLowerCase())
+        && (archFilter === "all" || model.arch === archFilter)
+        && (downloadFilter === "all" || (downloadFilter === "downloaded" ? installed : !installed));
+    })
+    .sort((left, right) => sort === "size"
+      ? left.expected_size_bytes - right.expected_size_bytes
+      : left.display_name.localeCompare(right.display_name)),
+  [available, models, query, archFilter, downloadFilter, sort]);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,8 +121,20 @@ export default function ModelManager() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">{t("availableModels")}</h2>
+        <div className="grid gap-2 md:grid-cols-4">
+          <input className="input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchModels")} />
+          <select className="input" value={archFilter} onChange={(event) => setArchFilter(event.target.value)}>
+            <option value="all">{t("allArchitectures")}</option><option value="mdx">MDX</option><option value="mdxc">MDXC</option><option value="vr">VR</option><option value="demucs">Demucs</option>
+          </select>
+          <select className="input" value={downloadFilter} onChange={(event) => setDownloadFilter(event.target.value)}>
+            <option value="all">{t("allDownloadStates")}</option><option value="downloaded">{t("downloaded")}</option><option value="available">{t("notDownloaded")}</option>
+          </select>
+          <select className="input" value={sort} onChange={(event) => setSort(event.target.value)}>
+            <option value="name">{t("sortByName")}</option><option value="size">{t("sortBySize")}</option>
+          </select>
+        </div>
         <div className="grid gap-3 md:grid-cols-2">
-          {available.map((model) => {
+          {filteredAvailable.map((model) => {
             const installedModel = models.find((m) => m.notes === `catalog_id:${model.id}`);
             const installed = Boolean(installedModel);
             const progress = downloads[model.id];
@@ -243,11 +271,20 @@ export default function ModelManager() {
                     >
                       {m.status.replace("_", " ")}
                     </span>
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${m.validation === "compatible" ? "bg-emerald-400/15 text-emerald-300" : m.validation === "incompatible" ? "bg-red-400/15 text-red-300" : "bg-slate-400/15 text-slate-300"}`}>
+                    {m.validation.replace("_", " ")}
+                  </span>
                   </td>
                   <td className="px-4 py-2 font-mono text-[10px] text-slate-500">
                     {m.sha256?.slice(0, 12)}…
                   </td>
                   <td className="px-4 py-2 text-right">
+                    <button
+                      className="text-xs text-cyan-400 hover:text-cyan-300 mr-3"
+                      onClick={async () => { setBusy(true); try { await api.validateModel(m.id); await useAppStore.getState().loadModels(); } catch (e) { setError(String(e)); } finally { setBusy(false); } }}
+                    >
+                      {t("validateModel")}
+                    </button>
                     <button
                       className="text-xs text-red-400 hover:text-red-300"
                       onClick={() => removeModel(m.id)}

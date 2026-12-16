@@ -48,6 +48,8 @@ export interface ModelEntry {
   status: "ready" | "needs_conversion" | "blocked";
   integrity: "verified" | "unverified" | "mismatch";
   catalog_version: number | null;
+  validation: "not_validated" | "compatible" | "incompatible";
+  validation_message: string | null;
   notes: string;
 }
 
@@ -151,6 +153,7 @@ export interface SubmitJobArgs {
 export const api = {
   detectProviders: () => invoke<ProviderInfo[]>("detect_providers"),
   listModels: () => invoke<ModelEntry[]>("list_models"),
+  validateModel: (modelId: string) => invoke<ModelEntry>("validate_model", { modelId }),
   listDownloadableModels: () => invoke<DownloadableModel[]>("list_downloadable_models"),
   downloadModel: (modelId: string) => invoke<ModelEntry>("download_model", { modelId }),
   listenModelDownloadProgress: (handler: (progress: ModelDownloadProgress) => void) =>

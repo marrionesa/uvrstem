@@ -6,7 +6,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use uvr_stem_core::Error;
 use uvr_stem_inference::session::{InferenceSession, SessionManager};
-use uvr_stem_models::catalog::{ModelCatalog, ModelEntry, ModelStatus};
+use uvr_stem_models::catalog::{ModelCatalog, ModelEntry, ModelStatus, ModelValidation};
 use uvr_stem_pipeline::jobs::{JobEvent, JobQueue, JobRequest};
 use uvr_stem_pipeline::mdx::MdxParams;
 
@@ -64,6 +64,58 @@ fn detect_providers() -> Vec<uvr_stem_inference::ProviderInfo> {
 #[tauri::command]
 fn list_models(state: State<'_, AppState>) -> Vec<ModelEntry> {
     state.catalog.lock().unwrap().models.clone()
+}
+
+#[tauri::command]
+fn validate_model(state: State<'_, AppState>, model_id: String) -> Result<ModelEntry, String> {
+    let mut catalog = state.catalog.lock().map_err(|error| error.to_string())?;
+    let model = catalog
+        .find(&model_id)
+        .cloned()
+        .ok_or_else(|| format!("model not found: {model_id}"))?;
+    let result = (|| -> Result<(), Error> {
+        if model.status != ModelStatus::Ready {
+            return Err(Error::Unsupported(format!(
+                "model status is {:?}",
+                model.status
+            )));
+        }
+        let params = mdx_params_for(&model)?;
+        let mut session = InferenceSession::load(&model.file)?;
+        let input = session
+            .input_names
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::Inference("model exposes no input tensors".into()))?;
+        if session.output_names.is_empty() {
+            return Err(Error::Inference("model exposes no output tensors".into()));
+        }
+        let probe = ndarray::Array4::<f32>::zeros((1, 4, params.dim_f, params.dim_t));
+        let outputs = session.run_f32(&input, probe)?;
+        if outputs.is_empty() || outputs.iter().any(|(_, tensor)| tensor.is_empty()) {
+            return Err(Error::Inference(
+                "controlled validation inference returned no data".into(),
+            ));
+        }
+        Ok(())
+    })();
+    let entry = catalog
+        .find_mut(&model_id)
+        .ok_or_else(|| format!("model not found: {model_id}"))?;
+    match result {
+        Ok(()) => {
+            entry.validation = ModelValidation::Compatible;
+            entry.validation_message =
+                Some("ONNX metadata, session load and probe inference passed".into());
+        }
+        Err(error) => {
+            entry.validation = ModelValidation::Incompatible;
+            entry.validation_message = Some(error.to_string());
+        }
+    }
+    let updated = entry.clone();
+    catalog.save(&state.catalog_path).map_err(app_error)?;
+    Ok(updated)
 }
 
 #[derive(serde::Serialize)]
@@ -612,6 +664,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             detect_providers,
             list_models,
+            validate_model,
             audio_peaks,
             diagnostic_report,
             estimate_segment_memory,

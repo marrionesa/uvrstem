@@ -45,7 +45,25 @@ pub struct ModelEntry {
     pub integrity: crate::manifest::IntegrityStatus,
     #[serde(default)]
     pub catalog_version: Option<u32>,
+    #[serde(default)]
+    pub validation: ModelValidation,
+    #[serde(default)]
+    pub validation_message: Option<String>,
     pub notes: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelValidation {
+    NotValidated,
+    Compatible,
+    Incompatible,
+}
+
+impl Default for ModelValidation {
+    fn default() -> Self {
+        Self::NotValidated
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +129,8 @@ impl ModelCatalog {
             },
             integrity: crate::manifest::IntegrityStatus::Unverified,
             catalog_version: None,
+            validation: ModelValidation::NotValidated,
+            validation_message: None,
             notes: String::new(),
         };
         self.models.push(entry);
@@ -125,6 +145,10 @@ impl ModelCatalog {
 
     pub fn find(&self, id: &str) -> Option<&ModelEntry> {
         self.models.iter().find(|m| m.id == id)
+    }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut ModelEntry> {
+        self.models.iter_mut().find(|m| m.id == id)
     }
 }
 

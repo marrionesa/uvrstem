@@ -412,6 +412,8 @@ pub fn download_model(
         status: ModelStatus::Ready,
         integrity: crate::manifest::IntegrityStatus::Unverified,
         catalog_version: Some(1),
+        validation: crate::catalog::ModelValidation::NotValidated,
+        validation_message: None,
         notes: format!("catalog_id:{model_id}"),
     };
     let manifest = crate::manifest::ModelManifest {
