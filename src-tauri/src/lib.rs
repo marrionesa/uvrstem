@@ -369,7 +369,14 @@ fn process_audio_tool(
     let processed = match operation.as_str() {
         "denoise" => uvr_stem_audio::denoise(&input, intensity),
         "dereverb" => uvr_stem_audio::dereverb(&input, intensity),
-        _ => return Err("unsupported audio tool; use denoise or dereverb".into()),
+        "time_stretch" => uvr_stem_audio::time_stretch(&input, intensity),
+        "pitch_shift" => uvr_stem_audio::pitch_shift(&input, intensity),
+        _ => {
+            return Err(
+                "unsupported audio tool; use denoise, dereverb, time_stretch, or pitch_shift"
+                    .into(),
+            )
+        }
     }
     .map_err(app_error)?;
     let temporary = PathBuf::from(&output_path).with_extension("wav.part");

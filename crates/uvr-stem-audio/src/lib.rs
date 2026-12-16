@@ -8,7 +8,7 @@ pub mod resample;
 pub use decode::{decode_file, waveform_peaks_from_file, DecodedAudio, StreamedWaveform};
 pub use effects::{denoise, dereverb};
 pub use encode::{encode_file, ExportFormat, WavBitDepth};
-pub use resample::resample_stereo;
+pub use resample::{pitch_shift, resample_stereo, time_stretch};
 
 /// Mix aligned stem files without modifying the originals.
 pub fn mixdown_files(

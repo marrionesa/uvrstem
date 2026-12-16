@@ -66,6 +66,54 @@ pub fn resample_stereo(audio: &DecodedAudio, target_rate: u32) -> Result<Decoded
     })
 }
 
+/// Change duration while keeping the sample rate. This bounded linear
+/// interpolator is deterministic and suitable for previews and offline tools.
+pub fn time_stretch(audio: &DecodedAudio, factor: f32) -> Result<DecodedAudio> {
+    if !factor.is_finite() || !(0.25..=4.0).contains(&factor) {
+        return Err(Error::Dsp(
+            "time-stretch factor must be between 0.25 and 4".into(),
+        ));
+    }
+    if audio.num_frames() == 0 || audio.num_channels() == 0 {
+        return Err(Error::Dsp("cannot time-stretch empty audio".into()));
+    }
+    let output_frames = ((audio.num_frames() as f32) * factor).round().max(1.0) as usize;
+    let channels = audio
+        .channels
+        .iter()
+        .map(|channel| {
+            (0..output_frames)
+                .map(|index| {
+                    let source = index as f32 / factor;
+                    let left = source.floor() as usize;
+                    let right = (left + 1).min(channel.len() - 1);
+                    let fraction = source - left as f32;
+                    channel[left.min(channel.len() - 1)] * (1.0 - fraction)
+                        + channel[right] * fraction
+                })
+                .collect()
+        })
+        .collect();
+    Ok(DecodedAudio {
+        sample_rate: audio.sample_rate,
+        channels,
+    })
+}
+
+/// Shift pitch by semitones while preserving duration. Values are bounded to
+/// avoid pathological resampling ratios and report invalid configurations.
+pub fn pitch_shift(audio: &DecodedAudio, semitones: f32) -> Result<DecodedAudio> {
+    if !semitones.is_finite() || !(-24.0..=24.0).contains(&semitones) {
+        return Err(Error::Dsp(
+            "pitch shift must be between -24 and 24 semitones".into(),
+        ));
+    }
+    let ratio = 2.0_f32.powf(semitones / 12.0);
+    let shifted_rate = ((audio.sample_rate as f32 * ratio).round() as u32).max(1);
+    let shifted = resample_stereo(audio, shifted_rate)?;
+    time_stretch(&shifted, 1.0 / ratio)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -113,5 +161,17 @@ mod tests {
             .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
             .count();
         assert!((crossings as i32 - 220).abs() <= 4, "crossings={crossings}");
+    }
+
+    #[test]
+    fn time_stretch_changes_duration_and_pitch_shift_preserves_it() {
+        let a = sine(2, 0.2, 44100, 440.0);
+        let slower = time_stretch(&a, 1.5).unwrap();
+        assert_eq!(
+            slower.num_frames(),
+            (a.num_frames() as f32 * 1.5).round() as usize
+        );
+        let shifted = pitch_shift(&a, 7.0).unwrap();
+        assert!((shifted.num_frames() as i64 - a.num_frames() as i64).abs() < 4);
     }
 }
