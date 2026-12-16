@@ -172,6 +172,8 @@ export const api = {
   hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
   audioPeaks: (path: string) => invoke<AudioWaveform>("audio_peaks", { path }),
   mixdownStems: (paths: string[], outputPath: string, gains: number[]) => invoke<string>("mixdown_stems", { paths, outputPath, gains }),
+  mixdownStemsAligned: (paths: string[], outputPath: string, gains: number[], offsetsFrames: number[]) =>
+    invoke<string>("mixdown_stems_aligned", { paths, outputPath, gains, offsetsFrames }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;

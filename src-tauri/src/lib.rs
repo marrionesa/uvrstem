@@ -341,6 +341,24 @@ fn mixdown_stems(
 }
 
 #[tauri::command]
+fn mixdown_stems_aligned(
+    paths: Vec<String>,
+    output_path: String,
+    gains: Vec<f32>,
+    offsets_frames: Vec<i64>,
+) -> Result<String, String> {
+    let paths = paths.into_iter().map(PathBuf::from).collect::<Vec<_>>();
+    uvr_stem_audio::mixdown_files_aligned(
+        &paths,
+        &gains,
+        &offsets_frames,
+        &PathBuf::from(&output_path),
+    )
+    .map_err(app_error)?;
+    Ok(output_path)
+}
+
+#[tauri::command]
 fn download_model(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -691,6 +709,7 @@ pub fn run() {
             validate_model,
             audio_peaks,
             mixdown_stems,
+            mixdown_stems_aligned,
             diagnostic_report,
             estimate_segment_memory,
             estimate_job_memory,
