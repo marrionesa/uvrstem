@@ -329,6 +329,18 @@ fn audio_peaks(path: String) -> Result<AudioWaveform, String> {
 }
 
 #[tauri::command]
+fn mixdown_stems(
+    paths: Vec<String>,
+    output_path: String,
+    gains: Vec<f32>,
+) -> Result<String, String> {
+    let paths = paths.into_iter().map(PathBuf::from).collect::<Vec<_>>();
+    uvr_stem_audio::mixdown_files(&paths, &gains, &PathBuf::from(&output_path))
+        .map_err(app_error)?;
+    Ok(output_path)
+}
+
+#[tauri::command]
 fn download_model(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -675,6 +687,7 @@ pub fn run() {
             list_models,
             validate_model,
             audio_peaks,
+            mixdown_stems,
             diagnostic_report,
             estimate_segment_memory,
             estimate_job_memory,

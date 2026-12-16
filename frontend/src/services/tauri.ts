@@ -165,6 +165,7 @@ export const api = {
   removeModel: (id: string) => invoke<boolean>("remove_model", { id }),
   hardwareInfo: () => invoke<HardwareInfo>("hardware_info"),
   audioPeaks: (path: string) => invoke<AudioWaveform>("audio_peaks", { path }),
+  mixdownStems: (paths: string[], outputPath: string, gains: number[]) => invoke<string>("mixdown_stems", { paths, outputPath, gains }),
   diagnosticReport: (args: {
     modelId: string | null;
     errorDetails: string | null;

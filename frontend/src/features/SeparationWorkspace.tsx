@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../stores/appStore";
 import { api, listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from "../services/tauri";
 import WaveformPlayer from "../components/WaveformPlayer";
+import ResultsStudio from "../components/ResultsStudio";
 import { useI18n } from "../i18n";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
@@ -593,14 +594,7 @@ export default function SeparationWorkspace() {
         {lastJob.error && <span className="text-red-400">{lastJob.error}</span>}
         {lastJob.outputs.map((output, i) => <span key={i}>{output.stem}: {output.path}</span>)}
       </button>}
-      {lastJob?.outputs.map((output) => (
-        <WaveformPlayer
-          key={output.path}
-          filePath={output.path}
-          title={`${output.stem}: ${fileNameFromPath(output.path)}`}
-          collapsed
-        />
-      ))}
+      {lastJob && lastJob.outputs.length > 0 && <ResultsStudio tracks={lastJob.outputs.map((output) => ({ stem: output.stem, path: output.path }))} />}
       <footer className="compact-footer">
         UVR Stem · <a
           href="https://github.com/marrionesa/uvrstem"
