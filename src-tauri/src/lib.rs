@@ -128,8 +128,89 @@ struct ModelCompatibilityReport {
     validation_message: Option<String>,
     inputs: Vec<String>,
     outputs: Vec<String>,
+    unsupported_operators: Vec<String>,
     providers: Vec<uvr_stem_inference::ProviderInfo>,
     original_preserved: bool,
+}
+
+fn detect_unsupported_operators(path: &std::path::Path) -> Vec<String> {
+    // ONNX stores node op_type values as length-delimited UTF-8 strings. We
+    // inspect only a fixed vocabulary and never rewrite or deserialize the
+    // source file, keeping this report safe for arbitrary model files.
+    const KNOWN_OPERATORS: &[&str] = &[
+        "Conv",
+        "Relu",
+        "Sigmoid",
+        "Tanh",
+        "Mul",
+        "Add",
+        "Sub",
+        "Div",
+        "Reshape",
+        "Transpose",
+        "Gather",
+        "Pad",
+        "Slice",
+        "Constant",
+        "Unsqueeze",
+        "Squeeze",
+        "Concat",
+        "Cast",
+        "Identity",
+        "Shape",
+        "Expand",
+        "MatMul",
+        "Gemm",
+        "Softmax",
+        "LayerNormalization",
+        "InstanceNormalization",
+        "BatchNormalization",
+        "Attention",
+        "GridSample",
+        "Resize",
+        "STFT",
+        "ISTFT",
+        "LSTM",
+        "GRU",
+        "RNN",
+        "ReduceMean",
+    ];
+    const SUPPORTED_BY_MDX_PROBE: &[&str] = &[
+        "Conv",
+        "Relu",
+        "Sigmoid",
+        "Tanh",
+        "Mul",
+        "Add",
+        "Sub",
+        "Div",
+        "Reshape",
+        "Transpose",
+        "Gather",
+        "Pad",
+        "Slice",
+        "Constant",
+        "Unsqueeze",
+        "Squeeze",
+        "Concat",
+        "Cast",
+        "Identity",
+        "Shape",
+        "Expand",
+    ];
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    KNOWN_OPERATORS
+        .iter()
+        .filter(|operator| {
+            !SUPPORTED_BY_MDX_PROBE.contains(operator)
+                && bytes
+                    .windows(operator.len())
+                    .any(|window| window == operator.as_bytes())
+        })
+        .map(|operator| (*operator).to_string())
+        .collect()
 }
 
 #[tauri::command]
@@ -156,6 +237,7 @@ fn inspect_model_compatibility(
         validation_message: model.validation_message.clone(),
         inputs,
         outputs,
+        unsupported_operators: detect_unsupported_operators(&model.file),
         providers: uvr_stem_inference::detect_providers(),
         original_preserved: true,
     })

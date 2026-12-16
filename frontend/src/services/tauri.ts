@@ -114,7 +114,8 @@ export interface BatchConversionResult {
 export interface ModelCompatibilityReport {
   model_id: string; architecture: string; file: string; status: string;
   validation: string; validation_message: string | null;
-  inputs: string[]; outputs: string[]; providers: ProviderInfo[]; original_preserved: boolean;
+  inputs: string[]; outputs: string[]; unsupported_operators: string[];
+  providers: ProviderInfo[]; original_preserved: boolean;
 }
 
 export interface ResourceEstimateReport {
