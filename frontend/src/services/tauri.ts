@@ -111,6 +111,11 @@ export interface BatchConversionResult {
   items: Array<{ input: string; output: string | null; error: string | null }>;
   cancelled: boolean;
 }
+export interface ModelCompatibilityReport {
+  model_id: string; architecture: string; file: string; status: string;
+  validation: string; validation_message: string | null;
+  inputs: string[]; outputs: string[]; providers: ProviderInfo[]; original_preserved: boolean;
+}
 
 export interface ResourceEstimateReport {
   estimate: {
@@ -169,6 +174,7 @@ export const api = {
   detectProviders: () => invoke<ProviderInfo[]>("detect_providers"),
   listModels: () => invoke<ModelEntry[]>("list_models"),
   validateModel: (modelId: string) => invoke<ModelEntry>("validate_model", { modelId }),
+  inspectModelCompatibility: (modelId: string) => invoke<ModelCompatibilityReport>("inspect_model_compatibility", { modelId }),
   listDownloadableModels: () => invoke<DownloadableModel[]>("list_downloadable_models"),
   downloadModel: (modelId: string) => invoke<ModelEntry>("download_model", { modelId }),
   listenModelDownloadProgress: (handler: (progress: ModelDownloadProgress) => void) =>

@@ -119,6 +119,49 @@ fn validate_model(state: State<'_, AppState>, model_id: String) -> Result<ModelE
 }
 
 #[derive(serde::Serialize)]
+struct ModelCompatibilityReport {
+    model_id: String,
+    architecture: String,
+    file: String,
+    status: String,
+    validation: ModelValidation,
+    validation_message: Option<String>,
+    inputs: Vec<String>,
+    outputs: Vec<String>,
+    providers: Vec<uvr_stem_inference::ProviderInfo>,
+    original_preserved: bool,
+}
+
+#[tauri::command]
+fn inspect_model_compatibility(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<ModelCompatibilityReport, String> {
+    let catalog = state.catalog.lock().map_err(|error| error.to_string())?;
+    let model = catalog
+        .find(&model_id)
+        .ok_or_else(|| format!("model not found: {model_id}"))?;
+    let (inputs, outputs) = if model.status == ModelStatus::Ready {
+        let session = InferenceSession::load(&model.file).map_err(app_error)?;
+        (session.input_names.clone(), session.output_names.clone())
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    Ok(ModelCompatibilityReport {
+        model_id: model.id.clone(),
+        architecture: model.arch.as_str().into(),
+        file: model.file.display().to_string(),
+        status: format!("{:?}", model.status),
+        validation: model.validation,
+        validation_message: model.validation_message.clone(),
+        inputs,
+        outputs,
+        providers: uvr_stem_inference::detect_providers(),
+        original_preserved: true,
+    })
+}
+
+#[derive(serde::Serialize)]
 struct DiagnosticReport {
     app_version: &'static str,
     operating_system: String,
@@ -771,6 +814,7 @@ pub fn run() {
             detect_providers,
             list_models,
             validate_model,
+            inspect_model_compatibility,
             audio_peaks,
             mixdown_stems,
             mixdown_stems_aligned,
