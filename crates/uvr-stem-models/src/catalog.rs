@@ -164,7 +164,18 @@ impl ModelArch {
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         match ext.as_str() {
-            "onnx" => Ok(ModelArch::Mdx),
+            "onnx" => {
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                if name.contains("mdx23c") || name.contains("mdxc") {
+                    Ok(ModelArch::MdxC)
+                } else {
+                    Ok(ModelArch::Mdx)
+                }
+            }
             "pth" => Ok(ModelArch::Vr),
             "chpt" | "ckpt" => Ok(ModelArch::Demucs),
             _ => Err(Error::Model(format!(

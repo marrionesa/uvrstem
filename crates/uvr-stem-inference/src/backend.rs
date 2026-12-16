@@ -94,6 +94,7 @@ impl BackendRegistry {
     pub fn with_defaults() -> Self {
         let mut registry = Self::new();
         registry.register(Box::new(MdxBackend::new()));
+        registry.register(Box::new(MdxCBackend::new()));
         registry.register(Box::new(DemucsBackend::new()));
         registry
     }
@@ -246,6 +247,55 @@ impl InferenceBackend for DemucsBackend {
 
 pub struct MdxBackend {
     capabilities: BackendCapabilities,
+}
+
+/// MDX23C/MDXC keeps the two-stem tensor contract but has a distinct
+/// capability identity for explicit model selection and validation.
+pub struct MdxCBackend {
+    capabilities: BackendCapabilities,
+}
+
+impl MdxCBackend {
+    pub fn new() -> Self {
+        Self {
+            capabilities: BackendCapabilities {
+                architecture: Architecture::MdxC,
+                min_stems: 2,
+                max_stems: 2,
+                supports_progress: true,
+                supports_cancellation: true,
+                providers: vec![DeviceKind::Cpu, DeviceKind::Cuda],
+            },
+        }
+    }
+}
+
+impl Default for MdxCBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InferenceBackend for MdxCBackend {
+    fn architecture(&self) -> Architecture {
+        Architecture::MdxC
+    }
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+    fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>> {
+        let session = crate::session::InferenceSession::load_with_policy(path, policy)?;
+        if session.output_names.len() != 2 {
+            return Err(Error::Unsupported(format!(
+                "MDX23C/MDXC requires a two-stem ONNX graph; found {} outputs",
+                session.output_names.len()
+            )));
+        }
+        Ok(Box::new(MdxBackendSession {
+            session,
+            capabilities: self.capabilities.clone(),
+        }))
+    }
 }
 
 impl MdxBackend {
@@ -466,5 +516,15 @@ mod tests {
         let registry = BackendRegistry::with_defaults();
         let capabilities = registry.get(Architecture::Demucs).unwrap().capabilities();
         assert_eq!((capabilities.min_stems, capabilities.max_stems), (4, 4));
+    }
+
+    #[test]
+    fn default_registry_exposes_explicit_mdx23c_capabilities() {
+        let registry = BackendRegistry::with_defaults();
+        let capabilities = registry
+            .get(Architecture::MdxC)
+            .expect("MDX23C backend should be registered")
+            .capabilities();
+        assert_eq!((capabilities.min_stems, capabilities.max_stems), (2, 2));
     }
 }

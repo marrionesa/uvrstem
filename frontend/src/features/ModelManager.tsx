@@ -146,6 +146,7 @@ export default function ModelManager() {
                 <p className="text-sm text-slate-400 mt-1">{model.intended_use}</p>
                 <p className="text-xs text-slate-500 mt-1">
                   {model.arch.toUpperCase()} · {model.primary_stem} · {t("expectedSize")}: {fmtSize(model.expected_size_bytes)}
+                  {model.requires_conversion ? " · conversion required" : model.artifact_kind !== "single_file" ? ` · ${model.artifact_kind}` : ""}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1">
                   <span className="rounded border border-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">

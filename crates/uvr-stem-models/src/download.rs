@@ -7,6 +7,14 @@ use std::path::{Path, PathBuf};
 use uvr_stem_core::{Error, Result};
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelArtifactKind {
+    SingleFile,
+    ExternalData,
+    Checkpoint,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct DownloadableModel {
     pub id: &'static str,
     pub display_name: &'static str,
@@ -22,6 +30,9 @@ pub struct DownloadableModel {
     pub parameter_compatible: bool,
     pub runtime_tested: bool,
     pub quality_evaluated: bool,
+    pub artifact_kind: ModelArtifactKind,
+    pub required_files: &'static [&'static str],
+    pub requires_conversion: bool,
     pub dim_f: usize,
     pub dim_t: usize,
     pub n_fft: usize,
@@ -85,6 +96,9 @@ const fn curated_model(
         parameter_compatible: true,
         runtime_tested,
         quality_evaluated: false,
+        artifact_kind: ModelArtifactKind::SingleFile,
+        required_files: &[],
+        requires_conversion: false,
         dim_f,
         dim_t,
         n_fft,

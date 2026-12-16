@@ -67,6 +67,9 @@ export interface DownloadableModel {
   parameter_compatible: boolean;
   runtime_tested: boolean;
   quality_evaluated: boolean;
+  artifact_kind: "single_file" | "external_data" | "checkpoint";
+  required_files: string[];
+  requires_conversion: boolean;
 }
 
 export interface ModelDownloadProgress {
