@@ -242,7 +242,9 @@ fn download_to_partial(
     model_id: &str,
     progress: &impl Fn(ModelDownloadProgress),
 ) -> Result<u64> {
-    let mut downloaded = std::fs::metadata(partial).map(|meta| meta.len()).unwrap_or(0);
+    let mut downloaded = std::fs::metadata(partial)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
 
     for attempt in 1..=MAX_DOWNLOAD_ATTEMPTS {
         let mut request = ureq::get(url);
@@ -252,7 +254,11 @@ fn download_to_partial(
         let response = match request.call() {
             Ok(response) => response,
             Err(_error) if attempt < MAX_DOWNLOAD_ATTEMPTS => continue,
-            Err(error) => return Err(Error::Model(format!("download request failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"))),
+            Err(error) => {
+                return Err(Error::Model(format!(
+                    "download request failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"
+                )))
+            }
         };
 
         let resumed = downloaded > 0 && response.status() == 206;
@@ -263,7 +269,12 @@ fn download_to_partial(
             .header("Content-Range")
             .and_then(|value| value.rsplit('/').next())
             .and_then(|value| value.parse::<u64>().ok())
-            .or_else(|| response.header("Content-Length").and_then(|value| value.parse::<u64>().ok()).map(|value| value + downloaded));
+            .or_else(|| {
+                response
+                    .header("Content-Length")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .map(|value| value + downloaded)
+            });
         if let Some(size) = total {
             verify_expected_size(expected_size, size, "upstream")?;
         }
@@ -274,7 +285,11 @@ fn download_to_partial(
         } else {
             std::fs::File::create(partial)?
         };
-        progress(ModelDownloadProgress { model_id: model_id.into(), downloaded_bytes: downloaded, total_bytes: total });
+        progress(ModelDownloadProgress {
+            model_id: model_id.into(),
+            downloaded_bytes: downloaded,
+            total_bytes: total,
+        });
         let mut reader = response.into_reader();
         let mut buf = [0u8; 256 * 1024];
         loop {
@@ -283,13 +298,21 @@ fn download_to_partial(
                 Ok(n) => {
                     file.write_all(&buf[..n])?;
                     downloaded += n as u64;
-                    progress(ModelDownloadProgress { model_id: model_id.into(), downloaded_bytes: downloaded, total_bytes: total });
+                    progress(ModelDownloadProgress {
+                        model_id: model_id.into(),
+                        downloaded_bytes: downloaded,
+                        total_bytes: total,
+                    });
                 }
                 Err(_error) if attempt < MAX_DOWNLOAD_ATTEMPTS => {
                     file.sync_all()?;
                     break;
                 }
-                Err(error) => return Err(Error::Model(format!("download read failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"))),
+                Err(error) => {
+                    return Err(Error::Model(format!(
+                        "download read failed after {MAX_DOWNLOAD_ATTEMPTS} attempts: {error}"
+                    )))
+                }
             }
         }
         file.sync_all()?;
@@ -297,7 +320,9 @@ fn download_to_partial(
             return Ok(downloaded);
         }
     }
-    Err(Error::Model(format!("download incomplete: expected {expected_size} bytes, received {downloaded}")))
+    Err(Error::Model(format!(
+        "download incomplete: expected {expected_size} bytes, received {downloaded}"
+    )))
 }
 
 pub fn list_downloadable() -> Vec<DownloadableModel> {
@@ -345,7 +370,13 @@ pub fn download_model(
         downloaded_bytes: 0,
         total_bytes: None,
     });
-    let downloaded = download_to_partial(url, &partial, model.expected_size_bytes, model_id, &progress)?;
+    let downloaded = download_to_partial(
+        url,
+        &partial,
+        model.expected_size_bytes,
+        model_id,
+        &progress,
+    )?;
     if let Err(error) = verify_expected_size(model.expected_size_bytes, downloaded, "downloaded") {
         return Err(error);
     }
@@ -396,10 +427,9 @@ pub fn download_model(
         provenance: crate::manifest::Provenance::Downloaded { url: url.into() },
         catalog_version: Some(1),
     };
-    if let Err(error) = crate::manifest::write_manifest(
-        &target.with_extension("manifest.json"),
-        &manifest,
-    ) {
+    if let Err(error) =
+        crate::manifest::write_manifest(&target.with_extension("manifest.json"), &manifest)
+    {
         let _ = std::fs::remove_file(&target);
         return Err(error);
     }

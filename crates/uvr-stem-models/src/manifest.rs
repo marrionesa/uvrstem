@@ -1,8 +1,8 @@
 //! Model manifest with integrity and provenance.
 
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
 use uvr_stem_core::{Error, Result};
 
@@ -29,7 +29,9 @@ pub struct ModelManifest {
 impl ModelManifest {
     pub fn integrity_status(&self) -> IntegrityStatus {
         match self.trusted_sha256.as_deref() {
-            Some(trusted) if trusted.eq_ignore_ascii_case(&self.sha256) => IntegrityStatus::Verified,
+            Some(trusted) if trusted.eq_ignore_ascii_case(&self.sha256) => {
+                IntegrityStatus::Verified
+            }
             Some(_) => IntegrityStatus::Mismatch,
             None => IntegrityStatus::Unverified,
         }
@@ -74,18 +76,32 @@ pub struct TrustedModelMetadata {
 impl CatalogManifest {
     pub fn validate(&self) -> Result<()> {
         if self.version == 0 || self.publisher.trim().is_empty() {
-            return Err(Error::Model("catalog manifest has invalid version or publisher".into()));
+            return Err(Error::Model(
+                "catalog manifest has invalid version or publisher".into(),
+            ));
         }
         let mut ids = std::collections::HashSet::new();
         for model in &self.models {
             if !ids.insert(&model.id) {
-                return Err(Error::Model(format!("catalog contains duplicate model id: {}", model.id)));
+                return Err(Error::Model(format!(
+                    "catalog contains duplicate model id: {}",
+                    model.id
+                )));
             }
             if model.sha256.len() != 64 || !model.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(Error::Model(format!("catalog has invalid SHA-256 for {}", model.id)));
+                return Err(Error::Model(format!(
+                    "catalog has invalid SHA-256 for {}",
+                    model.id
+                )));
             }
-            if model.size_bytes == 0 || !model.source.starts_with("https://") || model.license.trim().is_empty() {
-                return Err(Error::Model(format!("catalog metadata is unsafe for {}", model.id)));
+            if model.size_bytes == 0
+                || !model.source.starts_with("https://")
+                || model.license.trim().is_empty()
+            {
+                return Err(Error::Model(format!(
+                    "catalog metadata is unsafe for {}",
+                    model.id
+                )));
             }
         }
         Ok(())
@@ -104,7 +120,10 @@ impl CatalogManifest {
 
     pub fn verify_signature(&self, public_key: &[u8; 32]) -> Result<()> {
         self.validate()?;
-        let signature_hex = self.signature.as_deref().filter(|value| !value.is_empty())
+        let signature_hex = self
+            .signature
+            .as_deref()
+            .filter(|value| !value.is_empty())
             .ok_or_else(|| Error::Model("catalog manifest has no publisher signature".into()))?;
         let signature_bytes = hex::decode(signature_hex)
             .map_err(|_| Error::Model("catalog manifest signature is not valid hex".into()))?;
@@ -116,7 +135,11 @@ impl CatalogManifest {
             .map_err(|_| Error::Model("catalog manifest signature verification failed".into()))
     }
 
-    pub fn validate_update(&self, current: Option<&CatalogManifest>, public_key: &[u8; 32]) -> Result<()> {
+    pub fn validate_update(
+        &self,
+        current: Option<&CatalogManifest>,
+        public_key: &[u8; 32],
+    ) -> Result<()> {
         self.validate()?;
         self.verify_signature(public_key)?;
         if let Some(current) = current {
@@ -125,7 +148,9 @@ impl CatalogManifest {
             }
             for existing in &current.models {
                 if let Some(updated) = self.trusted_model(&existing.id) {
-                    if updated.sha256 != existing.sha256 || updated.size_bytes != existing.size_bytes {
+                    if updated.sha256 != existing.sha256
+                        || updated.size_bytes != existing.size_bytes
+                    {
                         return Err(Error::Model(format!(
                             "signed catalog cannot silently replace trusted metadata for {}",
                             existing.id
@@ -161,8 +186,7 @@ pub fn write_manifest(path: &Path, manifest: &ModelManifest) -> Result<()> {
     let json = serde_json::to_vec_pretty(manifest)
         .map_err(|e| Error::Model(format!("manifest serialize: {e}")))?;
     let temporary = path.with_extension("json.part");
-    std::fs::write(&temporary, json)
-        .map_err(|e| Error::Model(format!("manifest write: {e}")))?;
+    std::fs::write(&temporary, json).map_err(|e| Error::Model(format!("manifest write: {e}")))?;
     if let Err(error) = std::fs::rename(&temporary, path) {
         let _ = std::fs::remove_file(&temporary);
         return Err(Error::Model(format!("manifest install: {error}")));
@@ -188,10 +212,17 @@ mod tests {
     #[test]
     fn integrity_status_distinguishes_trusted_and_unverified_hashes() {
         let mut manifest = ModelManifest {
-            id: "model".into(), display_name: "Model".into(), architecture: "mdx".into(),
-            file: "model.onnx".into(), sha256: "a".repeat(64), trusted_sha256: None,
-            size_bytes: 1, source: "https://example.test".into(), added_at: "catalog-v1".into(),
-            provenance: Provenance::Imported, catalog_version: None,
+            id: "model".into(),
+            display_name: "Model".into(),
+            architecture: "mdx".into(),
+            file: "model.onnx".into(),
+            sha256: "a".repeat(64),
+            trusted_sha256: None,
+            size_bytes: 1,
+            source: "https://example.test".into(),
+            added_at: "catalog-v1".into(),
+            provenance: Provenance::Imported,
+            catalog_version: None,
         };
         assert_eq!(manifest.integrity_status(), IntegrityStatus::Unverified);
         manifest.trusted_sha256 = Some("a".repeat(64));
@@ -202,8 +233,18 @@ mod tests {
 
     #[test]
     fn signed_catalog_updates_reject_trusted_metadata_replacement() {
-        let current = CatalogManifest { version: 1, publisher: "test".into(), models: vec![metadata(&"a".repeat(64))], signature: Some("sig".into()) };
-        let updated = CatalogManifest { version: 2, publisher: "test".into(), models: vec![metadata(&"b".repeat(64))], signature: Some("sig".into()) };
+        let current = CatalogManifest {
+            version: 1,
+            publisher: "test".into(),
+            models: vec![metadata(&"a".repeat(64))],
+            signature: Some("sig".into()),
+        };
+        let updated = CatalogManifest {
+            version: 2,
+            publisher: "test".into(),
+            models: vec![metadata(&"b".repeat(64))],
+            signature: Some("sig".into()),
+        };
         assert!(updated.validate_update(Some(&current), &[0; 32]).is_err());
     }
 
@@ -218,8 +259,12 @@ mod tests {
         };
         let signature = signing_key.sign(&manifest.signed_payload().unwrap());
         manifest.signature = Some(hex::encode(signature.to_bytes()));
-        assert!(manifest.verify_signature(&signing_key.verifying_key().to_bytes()).is_ok());
+        assert!(manifest
+            .verify_signature(&signing_key.verifying_key().to_bytes())
+            .is_ok());
         manifest.publisher = "tampered".into();
-        assert!(manifest.verify_signature(&signing_key.verifying_key().to_bytes()).is_err());
+        assert!(manifest
+            .verify_signature(&signing_key.verifying_key().to_bytes())
+            .is_err());
     }
 }
