@@ -1,7 +1,7 @@
 //! Ordered, reproducible multi-stage processing workflows.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use uvr_stem_core::{Error, Result, StemKind};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -65,6 +65,29 @@ impl ProcessingWorkflow {
                 output_stems: vec![StemKind::new(format!("{stem} refined"))],
             }],
         }
+    }
+
+    /// Validates vocal outputs against the capabilities of the model used by
+    /// each stage before any inference starts.
+    pub fn validate_capabilities(
+        &self,
+        capabilities: &HashMap<String, VocalSplitCapabilities>,
+    ) -> Result<()> {
+        self.validate()?;
+        for stage in &self.stages {
+            if let Some(model_capabilities) = capabilities.get(&stage.model_id) {
+                let vocal_outputs = stage
+                    .output_stems
+                    .iter()
+                    .filter(|stem| {
+                        matches!(stem.name(), "Lead vocals" | "Backing vocals" | "Vocals")
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                model_capabilities.validate_selection(&vocal_outputs)?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -219,5 +242,27 @@ mod tests {
         assert_eq!(report.stages.len(), 2);
         assert!(initial.iter().any(|stem| stem.name() == "Vocals"));
         assert!(initial.iter().any(|stem| stem.name() == "Lead vocals"));
+    }
+
+    #[test]
+    fn workflow_capabilities_reject_unsupported_vocal_outputs() {
+        let workflow = ProcessingWorkflow {
+            name: "vocal split".into(),
+            stages: vec![WorkflowStage {
+                id: "split".into(),
+                model_id: "mdx".into(),
+                input_stems: vec![StemKind::new("Vocals")],
+                output_stems: vec![StemKind::new("Lead vocals")],
+            }],
+        };
+        let capabilities = HashMap::from([(
+            "mdx".into(),
+            VocalSplitCapabilities {
+                lead: false,
+                backing: false,
+                multi_vocal: false,
+            },
+        )]);
+        assert!(workflow.validate_capabilities(&capabilities).is_err());
     }
 }

@@ -372,7 +372,11 @@ fn estimate_job_memory(
     let model = catalog
         .find(&model_id)
         .ok_or_else(|| format!("model not found: {model_id}"))?;
-    let params = mdx_params_for(model).map_err(app_error)?;
+    let params = if model.arch == uvr_stem_models::ModelArch::Mdx {
+        Some(mdx_params_for(model).map_err(app_error)?)
+    } else {
+        None
+    };
     let mut resampled_frames = 44100u64 * 300;
     if let Some(input_path) = input_path {
         if let Ok(decoded) = uvr_stem_audio::decode_file(&std::path::PathBuf::from(input_path)) {
@@ -386,19 +390,23 @@ fn estimate_job_memory(
             }
         }
     }
-    let stem_count = match export_stems {
-        ExportStemsChoice::Both => 2,
-        _ => 1,
+    let estimate = if model.arch == uvr_stem_models::ModelArch::Demucs {
+        uvr_stem_pipeline::jobs::estimate_demucs_resource_bytes(model.size_bytes, resampled_frames)
+    } else {
+        let stem_count = match export_stems {
+            ExportStemsChoice::Both => 2,
+            _ => 1,
+        };
+        uvr_stem_pipeline::jobs::estimate_resource_bytes(
+            model.size_bytes,
+            resampled_frames,
+            44100,
+            segment_size,
+            params.as_ref().map(|params| params.dim_f).unwrap_or(2048),
+            stem_count,
+        )
+        .ok_or_else(|| "could not estimate resource requirements".to_string())?
     };
-    let estimate = uvr_stem_pipeline::jobs::estimate_resource_bytes(
-        model.size_bytes,
-        resampled_frames,
-        44100,
-        segment_size,
-        params.dim_f,
-        stem_count,
-    )
-    .ok_or_else(|| "could not estimate resource requirements".to_string())?;
     let mut system = sysinfo::System::new_all();
     system.refresh_memory();
     let available = system.available_memory();
@@ -695,9 +703,23 @@ fn submit_job(
         .cloned()
         .ok_or_else(|| format!("model not found: {}", args.model_id))?;
 
-    // Build parameters from the curated model registry.
-    let params = mdx_params_for(&entry).map_err(app_error)?;
-    let dim_f = params.dim_f;
+    let architecture = match entry.arch {
+        uvr_stem_models::ModelArch::Demucs => uvr_stem_inference::Architecture::Demucs,
+        uvr_stem_models::ModelArch::MdxC => uvr_stem_inference::Architecture::MdxC,
+        uvr_stem_models::ModelArch::Vr => uvr_stem_inference::Architecture::Vr,
+        uvr_stem_models::ModelArch::Mdx => uvr_stem_inference::Architecture::Mdx,
+    };
+    if architecture != uvr_stem_inference::Architecture::Mdx
+        && architecture != uvr_stem_inference::Architecture::Demucs
+    {
+        return Err("this model architecture is not supported by the separation job yet".into());
+    }
+    let params = if architecture == uvr_stem_inference::Architecture::Mdx {
+        Some(mdx_params_for(&entry).map_err(app_error)?)
+    } else {
+        None
+    };
+    let dim_f = params.as_ref().map(|params| params.dim_f).unwrap_or(2048);
 
     // Session factory: load ONNX via ONNX Runtime when ready, otherwise fail honestly
     let model_path = entry.file.clone();
@@ -719,7 +741,7 @@ fn submit_job(
             },
             allow_cpu_fallback: cpu_fallback,
         };
-        let mut session = InferenceSession::load_with_policy(&model_path, policy)?;
+        let session = InferenceSession::load_with_policy(&model_path, policy)?;
         let provider_status = session.provider_status.clone();
         let provider_metadata = Some((
             format!("{:?}", provider_status.requested).to_lowercase(),
@@ -729,9 +751,12 @@ fn submit_job(
         ));
         // Wrap session.run into the packed-spec predict closure.
         // MDX ONNX input: 'input' [batch, 4, dim_f, frames]; output: same layout.
+        let session = Arc::new(std::sync::Mutex::new(session));
+        let mdx_session = Arc::clone(&session);
         let run = move |spec: &ndarray::Array4<f32>| -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
-            let out = session
-                .run_f32("input", spec.clone().into_dyn())?;
+            let mut session = mdx_session.lock().map_err(|error| Error::Inference(error.to_string()))?;
+            let input_name = session.input_names.first().cloned().ok_or_else(|| Error::Inference("model exposes no input".into()))?;
+            let out = session.run_f32(&input_name, spec.clone())?;
             let (_name, arr) = out
                 .into_iter()
                 .next()
@@ -741,15 +766,52 @@ fn submit_job(
                 .map_err(|e| Error::Inference(format!("output not 4D: {e}")))?;
             Ok(view4.to_owned())
         };
+        let waveform_run = if architecture == uvr_stem_inference::Architecture::Demucs {
+            let input_name = session
+                .lock()
+                .map_err(|error| Error::Inference(error.to_string()))?
+                .input_names
+                .first()
+                .cloned()
+                .ok_or_else(|| Error::Inference("Demucs model exposes no input".into()))?;
+            let output_name = session
+                .lock()
+                .map_err(|error| Error::Inference(error.to_string()))?
+                .output_names
+                .first()
+                .cloned()
+                .ok_or_else(|| Error::Inference("Demucs model exposes no output".into()))?;
+            let demucs_session = Arc::clone(&session);
+            Some(Box::new(move |waveform: &ndarray::Array3<f32>| -> std::result::Result<Vec<(String, ndarray::Array2<f32>)>, Error> {
+                let mut session = demucs_session.lock().map_err(|error| Error::Inference(error.to_string()))?;
+                let output = session.run_f32(&input_name, waveform.clone())?.into_iter().find(|(name, _)| name == &output_name).ok_or_else(|| Error::Inference("Demucs output missing".into()))?.1;
+                if output.shape().len() != 4 || output.shape()[0] != 1 || output.shape()[1] != 4 || output.shape()[2] != 2 {
+                    return Err(Error::Inference(format!("expected Demucs output [1,4,2,samples], got {:?}", output.shape())));
+                }
+                let names = ["Vocals", "Drums", "Bass", "Other"];
+                names.iter().enumerate().map(|(index, name)| {
+                    let stem = output.index_axis(ndarray::Axis(1), index).index_axis(ndarray::Axis(0), 0).to_owned().into_dimensionality::<ndarray::Ix2>()
+                        .map_err(|error| Error::Inference(format!("invalid Demucs stem tensor: {error}")))?;
+                    Ok(((*name).to_string(), stem))
+                }).collect()
+            }) as Box<dyn FnMut(&ndarray::Array3<f32>) -> std::result::Result<Vec<(String, ndarray::Array2<f32>)>, Error> + Send>)
+        } else {
+            None
+        };
         Ok(Box::new(SessionOpsImpl {
             run: Box::new(run),
+            waveform_run,
             provider_metadata,
         }) as Box<dyn uvr_stem_pipeline::jobs::SessionOps>)
     });
 
     let params_provider: Arc<
         dyn Fn(&str) -> std::result::Result<MdxParams, uvr_stem_core::Error> + Send + Sync,
-    > = Arc::new(move |_id| Ok(params.clone()));
+    > = Arc::new(move |_id| {
+        params
+            .clone()
+            .ok_or_else(|| Error::Unsupported("MDX parameters requested for non-MDX model".into()))
+    });
 
     let (tx, rx) = crossbeam_channel::unbounded::<JobEvent>();
     // Forward events to the frontend
@@ -763,6 +825,7 @@ fn submit_job(
         input_path: args.input_path,
         output_dir: args.output_dir,
         model_id: args.model_id,
+        architecture,
         segment_size: args.segment_size.unwrap_or(256),
         overlap: args.overlap.unwrap_or(0.25),
         export_format: match args.export_format.as_deref() {
@@ -797,15 +860,19 @@ fn submit_job(
         uvr_stem_pipeline::jobs::ExportStems::Both => 2,
         _ => 1,
     };
-    let estimate = uvr_stem_pipeline::jobs::estimate_resource_bytes(
-        entry.size_bytes,
-        resampled_frames,
-        44100,
-        req.segment_size,
-        dim_f,
-        stem_count,
-    )
-    .ok_or_else(|| "could not estimate resource requirements".to_string())?;
+    let estimate = if architecture == uvr_stem_inference::Architecture::Demucs {
+        uvr_stem_pipeline::jobs::estimate_demucs_resource_bytes(entry.size_bytes, resampled_frames)
+    } else {
+        uvr_stem_pipeline::jobs::estimate_resource_bytes(
+            entry.size_bytes,
+            resampled_frames,
+            44100,
+            req.segment_size,
+            dim_f,
+            stem_count,
+        )
+        .ok_or_else(|| "could not estimate resource requirements".to_string())?
+    };
 
     state
         .queue
@@ -839,6 +906,15 @@ type PredictFn = Box<
 
 struct SessionOpsImpl {
     run: PredictFn,
+    waveform_run: Option<
+        Box<
+            dyn FnMut(
+                    &ndarray::Array3<f32>,
+                )
+                    -> std::result::Result<Vec<(String, ndarray::Array2<f32>)>, Error>
+                + Send,
+        >,
+    >,
     provider_metadata: Option<(String, String, bool, String)>,
 }
 
@@ -848,6 +924,15 @@ impl uvr_stem_pipeline::jobs::SessionOps for SessionOpsImpl {
         spec: &ndarray::Array4<f32>,
     ) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
         (self.run)(spec)
+    }
+
+    fn run_waveform(
+        &mut self,
+        waveform: &ndarray::Array3<f32>,
+    ) -> std::result::Result<Vec<(String, ndarray::Array2<f32>)>, Error> {
+        self.waveform_run.as_mut().ok_or_else(|| {
+            Error::Unsupported("waveform inference is not configured for this model".into())
+        })?(waveform)
     }
 
     fn provider_metadata(&self) -> Option<(String, String, bool, String)> {

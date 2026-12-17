@@ -126,14 +126,22 @@ impl ModelCatalog {
             compatible_cpu: true,
             compatible_gpu: arch != ModelArch::Vr,
             status: match arch {
-                ModelArch::Mdx => ModelStatus::Ready,
+                ModelArch::Mdx | ModelArch::Demucs => ModelStatus::Ready,
                 _ => ModelStatus::NeedsConversion,
             },
             integrity: crate::manifest::IntegrityStatus::Unverified,
             catalog_version: None,
             validation: ModelValidation::NotValidated,
             validation_message: None,
-            stem_capabilities: vec!["Vocals".into(), "Instrumental".into()],
+            stem_capabilities: match arch {
+                ModelArch::Demucs => vec![
+                    "Vocals".into(),
+                    "Drums".into(),
+                    "Bass".into(),
+                    "Other".into(),
+                ],
+                _ => vec!["Vocals".into(), "Instrumental".into()],
+            },
             notes: String::new(),
         };
         self.models.push(entry);
@@ -170,7 +178,9 @@ impl ModelArch {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .to_ascii_lowercase();
-                if name.contains("mdx23c") || name.contains("mdxc") {
+                if name.contains("htdemucs") || name.contains("demucs") {
+                    Ok(ModelArch::Demucs)
+                } else if name.contains("mdx23c") || name.contains("mdxc") {
                     Ok(ModelArch::MdxC)
                 } else {
                     Ok(ModelArch::Mdx)

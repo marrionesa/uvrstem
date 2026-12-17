@@ -18,7 +18,15 @@ export interface QueueItem {
 
 export type AppLanguage = "es" | "en";
 
-const storedLanguage = localStorage.getItem("uvr-stem-language");
+function readStoredLanguage(): string | null {
+  try {
+    return window.localStorage.getItem("uvr-stem-language");
+  } catch {
+    return null;
+  }
+}
+
+const storedLanguage = readStoredLanguage();
 const initialLanguage: AppLanguage = storedLanguage === "en" ? "en" : "es";
 
 interface AppState {
@@ -61,7 +69,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   language: initialLanguage,
   setLanguage: (language) => {
-    localStorage.setItem("uvr-stem-language", language);
+    try { window.localStorage.setItem("uvr-stem-language", language); } catch { /* Storage may be unavailable in restricted webviews. */ }
     set({ language });
   },
   section: "overview",

@@ -1,6 +1,6 @@
 //! Provider (device) detection for ONNX Runtime.
 
-use ndarray::{Array4, ArrayD};
+use ndarray::{Array3, Array4, ArrayD, Axis};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use uvr_stem_core::{Error, Result, StemKind};
@@ -53,6 +53,12 @@ pub enum Architecture {
     Demucs,
 }
 
+impl Default for Architecture {
+    fn default() -> Self {
+        Self::Mdx
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BackendCapabilities {
     pub architecture: Architecture,
@@ -72,6 +78,12 @@ pub struct BackendOutput {
 pub trait BackendSession: Send {
     fn capabilities(&self) -> &BackendCapabilities;
     fn run(&mut self, input: Array4<f32>) -> Result<Vec<BackendOutput>>;
+
+    fn run_waveform(&mut self, _input: Array3<f32>) -> Result<Vec<BackendOutput>> {
+        Err(Error::Unsupported(
+            "backend does not accept waveform input".into(),
+        ))
+    }
 }
 
 pub trait InferenceBackend: Send + Sync {
@@ -196,6 +208,54 @@ impl BackendSession for DemucsBackendSession {
             })
             .collect())
     }
+
+    fn run_waveform(&mut self, input: Array3<f32>) -> Result<Vec<BackendOutput>> {
+        if input.shape()[0] != 1 || input.shape()[1] != 2 {
+            return Err(Error::Inference(
+                "Demucs waveform input must have shape [1, 2, samples]".into(),
+            ));
+        }
+        let input_name = self
+            .session
+            .input_names
+            .first()
+            .cloned()
+            .ok_or_else(|| Error::Inference("Demucs backend exposes no input tensor".into()))?;
+        let outputs = self.session.run_f32(&input_name, input)?;
+        if outputs.len() != 1 {
+            return Err(Error::Unsupported(format!(
+                "Demucs waveform graph must expose one packed output; found {}",
+                outputs.len()
+            )));
+        }
+        let tensor = &outputs[0].1;
+        if tensor.ndim() != 4
+            || tensor.shape()[0] != 1
+            || tensor.shape()[1] != 4
+            || tensor.shape()[2] != 2
+        {
+            return Err(Error::Inference(format!(
+                "Demucs waveform output must have shape [1, 4, 2, samples], got {:?}",
+                tensor.shape()
+            )));
+        }
+        let names = [
+            StemKind::VOCALS,
+            StemKind::DRUMS,
+            StemKind::BASS,
+            StemKind::OTHER,
+        ];
+        Ok((0..4)
+            .map(|stem_index| BackendOutput {
+                stem: StemKind::new(names[stem_index]),
+                tensor: tensor
+                    .index_axis(Axis(1), stem_index)
+                    .index_axis(Axis(0), 0)
+                    .to_owned()
+                    .into_dyn(),
+            })
+            .collect())
+    }
 }
 
 pub struct DemucsBackend {
@@ -232,9 +292,9 @@ impl InferenceBackend for DemucsBackend {
     }
     fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>> {
         let session = crate::session::InferenceSession::load_with_policy(path, policy)?;
-        if session.output_names.len() != 4 {
+        if session.output_names.len() != 1 && session.output_names.len() != 4 {
             return Err(Error::Unsupported(format!(
-                "Demucs requires a four-stem ONNX graph; found {} outputs",
+                "Demucs requires a packed four-stem or four-output ONNX graph; found {} outputs",
                 session.output_names.len()
             )));
         }

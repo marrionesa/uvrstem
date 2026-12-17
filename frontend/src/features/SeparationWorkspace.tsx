@@ -101,7 +101,8 @@ function loadProcessingData(): { data: StoredProcessingData; error: string } {
     selectedPresetId: "",
   };
   try {
-    const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    let raw: string | null;
+    try { raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY); } catch { raw = null; }
     if (!raw) return { data: defaults, error: "" };
 
     const parsed: unknown = JSON.parse(raw);
@@ -141,12 +142,14 @@ export default function SeparationWorkspace() {
   const { t } = useI18n();
   const [inputPaths, setInputPaths] = useState<string[]>([]);
   const [previewInputPath, setPreviewInputPath] = useState("");
-  const readyModels = models.filter((m) => m.status === "ready");
+  const readyModels = models.filter((m) => m.status === "ready" && (m.arch === "mdx" || m.arch === "demucs"));
   const [initialProcessingData] = useState(loadProcessingData);
   const [storedData, setStoredData] = useState(initialProcessingData.data);
   const [storageError, setStorageError] = useState(initialProcessingData.error);
   const skipInitialSave = useRef(true);
   const { preferences, presets, selectedPresetId } = storedData;
+  const selectedModel = readyModels.find((model) => model.id === preferences.modelId);
+  const readyMdxModels = readyModels.filter((model) => model.arch === "mdx");
   const [presetName, setPresetName] = useState("");
   const [useGpu, setUseGpu] = useState(false);
   const [cpuFallback, setCpuFallback] = useState(true);
@@ -154,6 +157,8 @@ export default function SeparationWorkspace() {
   const [instrumentalOnly, setInstrumentalOnly] = useState(false);
   const [sampleMode, setSampleMode] = useState(false);
   const [secondaryModelId, setSecondaryModelId] = useState("");
+  const secondaryModel = readyModels.find((model) => model.id === secondaryModelId);
+  const secondaryCapabilities = secondaryModel?.stem_capabilities ?? [];
   const [secondaryStem, setSecondaryStem] = useState("Vocals");
   const [secondaryOutputStem, setSecondaryOutputStem] = useState("Vocals refined");
   const [estimatedMemoryBytes, setEstimatedMemoryBytes] = useState<number | null>(null);
@@ -193,7 +198,7 @@ export default function SeparationWorkspace() {
       overlap: preferences.overlap,
       inputPath: previewPath || null,
       sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
-      exportStems: vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
+      exportStems: selectedModel?.arch === "demucs" ? "both" : vocalsOnly ? "vocals" : instrumentalOnly ? "instrumental" : "both",
     })
       .then((report) => {
         if (!cancelled) {
@@ -234,7 +239,7 @@ export default function SeparationWorkspace() {
       return;
     }
     try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(storedData));
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(storedData));
       setStorageError("");
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : String(error));
@@ -317,7 +322,7 @@ export default function SeparationWorkspace() {
             sampleSeconds: sampleMode ? SAMPLE_SECONDS : null,
             filenameTemplate: preferences.filenameTemplate,
             separateJobFolder: preferences.separateJobFolder,
-            workflow: secondaryModelId ? {
+      workflow: secondaryModelId && secondaryCapabilities.includes(secondaryStem) ? {
               name: "Secondary refinement",
               stages: [{ id: "secondary-refinement", model_id: secondaryModelId, input_stems: [secondaryStem], output_stems: [secondaryOutputStem] }],
             } : null,
@@ -516,15 +521,15 @@ export default function SeparationWorkspace() {
         </select></label>
       </section>
 
-      <section className="compact-output-settings">
+          <section className="compact-output-settings">
         <span className="compact-output-title">{t("outputOrganization")}</span>
         <label><span>{t("filenameTemplate")}</span><input value={preferences.filenameTemplate} onChange={(event) => updatePreference("filenameTemplate", event.target.value)} placeholder="{name}" /></label>
         <label className="compact-checkbox"><input type="checkbox" checked={preferences.separateJobFolder} onChange={(event) => updatePreference("separateJobFolder", event.target.checked)} /> {t("separateJobFolder")}</label>
       </section>
       <section className="compact-output-settings">
         <span className="compact-output-title">{t("workflowStages")}</span>
-        <label><span>{t("secondaryModel")}</span><select value={secondaryModelId} onChange={(event) => setSecondaryModelId(event.target.value)}><option value="">{t("noSecondaryModel")}</option>{readyModels.filter((model) => model.id !== preferences.modelId).map((model) => <option key={model.id} value={model.id}>{model.display_name}</option>)}</select></label>
-        <label><span>{t("inputStem")}</span><select value={secondaryStem} onChange={(event) => setSecondaryStem(event.target.value)}><option>Vocals</option><option>Instrumental</option></select></label>
+        <label><span>{t("secondaryModel")}</span><select value={secondaryModelId} onChange={(event) => setSecondaryModelId(event.target.value)}><option value="">{t("noSecondaryModel")}</option>{readyMdxModels.filter((model) => model.id !== preferences.modelId).map((model) => <option key={model.id} value={model.id}>{model.display_name}</option>)}</select></label>
+        <label><span>{t("inputStem")}</span><select value={secondaryStem} onChange={(event) => setSecondaryStem(event.target.value)}><option disabled value="">{t("noSecondaryModel")}</option>{(secondaryCapabilities.length > 0 ? secondaryCapabilities : ["Vocals", "Instrumental"]).map((stem) => <option key={stem}>{stem}</option>)}</select></label>
         <label><span>{t("outputStem")}</span><input value={secondaryOutputStem} onChange={(event) => setSecondaryOutputStem(event.target.value)} /></label>
       </section>
 
@@ -549,8 +554,12 @@ export default function SeparationWorkspace() {
               <input type="checkbox" checked={cpuFallback} onChange={(e) => setCpuFallback(e.target.checked)} /> CPU fallback
             </label>
           )}
-          <label><input type="checkbox" checked={vocalsOnly} onChange={(e) => { setVocalsOnly(e.target.checked); if (e.target.checked) setInstrumentalOnly(false); }} /> {t("vocalsOnly")}</label>
-          <label><input type="checkbox" checked={instrumentalOnly} onChange={(e) => { setInstrumentalOnly(e.target.checked); if (e.target.checked) setVocalsOnly(false); }} /> {t("instrumentalOnly")}</label>
+          {selectedModel?.arch === "demucs" ? (
+            <span className="text-xs text-slate-400">{t("demucsExportsAll")}</span>
+          ) : <>
+            <label><input type="checkbox" checked={vocalsOnly} onChange={(e) => { setVocalsOnly(e.target.checked); if (e.target.checked) setInstrumentalOnly(false); }} /> {t("vocalsOnly")}</label>
+            <label><input type="checkbox" checked={instrumentalOnly} onChange={(e) => { setInstrumentalOnly(e.target.checked); if (e.target.checked) setVocalsOnly(false); }} /> {t("instrumentalOnly")}</label>
+          </>}
           <label><input type="checkbox" checked={sampleMode} onChange={(e) => setSampleMode(e.target.checked)} /> {t("sampleMode")}</label>
         </div>
         <div className="saved-settings">

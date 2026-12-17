@@ -12,6 +12,7 @@ uvr-stem-core.workspace = true
 uvr-stem-audio.workspace = true
 uvr-stem-dsp.workspace = true
 uvr-stem-formats.workspace = true
+uvr-stem-inference.workspace = true
 ndarray.workspace = true
 rustfft.workspace = true
 serde.workspace = true

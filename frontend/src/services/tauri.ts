@@ -50,6 +50,7 @@ export interface ModelEntry {
   catalog_version: number | null;
   validation: "not_validated" | "compatible" | "incompatible";
   validation_message: string | null;
+  stem_capabilities: string[];
   notes: string;
 }
 

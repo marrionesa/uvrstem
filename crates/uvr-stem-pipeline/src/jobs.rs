@@ -54,6 +54,8 @@ pub struct JobRequest {
     pub input_path: String,
     pub output_dir: String,
     pub model_id: String,
+    #[serde(default)]
+    pub architecture: uvr_stem_inference::Architecture,
     pub segment_size: usize,
     pub overlap: f32,
     pub export_format: ExportFormatChoice,
@@ -162,6 +164,34 @@ pub fn estimate_resource_bytes(
         output_bytes,
         temporary_bytes: spectral.saturating_add(output_bytes),
     })
+}
+
+/// Estimate the bounded working set and four-stem output buffers for waveform Demucs.
+pub fn estimate_demucs_resource_bytes(
+    model_weights_bytes: u64,
+    audio_frames: u64,
+) -> ResourceEstimate {
+    const CHUNK_FRAMES: u64 = 343_980;
+    let bytes_per_sample = std::mem::size_of::<f32>() as u64;
+    let decoded_audio_bytes = audio_frames
+        .saturating_mul(2)
+        .saturating_mul(bytes_per_sample);
+    let inference_bytes = CHUNK_FRAMES
+        .saturating_mul(2)
+        .saturating_mul(bytes_per_sample)
+        .saturating_mul(6);
+    let output_bytes = audio_frames
+        .saturating_mul(4)
+        .saturating_mul(2)
+        .saturating_mul(bytes_per_sample);
+    ResourceEstimate {
+        model_weights_bytes,
+        decoded_audio_bytes,
+        stft_bytes: 0,
+        inference_bytes,
+        output_bytes,
+        temporary_bytes: output_bytes,
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -479,6 +509,14 @@ pub struct JobSnapshot {
 /// Operates at packed-spectrogram level: [1, 4, dim_f, frames] → prediction.
 pub trait SessionOps: Send {
     fn run(&mut self, spec: &ndarray::Array4<f32>) -> Result<ndarray::Array4<f32>>;
+    fn run_waveform(
+        &mut self,
+        _waveform: &ndarray::Array3<f32>,
+    ) -> Result<Vec<(String, ndarray::Array2<f32>)>> {
+        Err(Error::Unsupported(
+            "selected backend does not support waveform input".into(),
+        ))
+    }
     fn provider_metadata(&self) -> Option<(String, String, bool, String)> {
         None
     }
@@ -552,15 +590,29 @@ fn run_job(
     })?;
     let stereo = decoded.to_stereo()?;
 
-    // 2. Resample to the MDX working rate (44.1 kHz).
+    // 2. Resample to the backend working rate (44.1 kHz for both current paths).
     set_progress("resample", 0.05);
     let mix = if stereo.sample_rate == 44100 {
-        Array2::from_shape_vec((2, stereo.num_frames()), stereo.to_interleaved())
-            .map_err(|e| Error::Pipeline(format!("mix shape: {e}")))?
+        Array2::from_shape_vec(
+            (2, stereo.num_frames()),
+            stereo.channels[0]
+                .iter()
+                .chain(stereo.channels[1].iter())
+                .copied()
+                .collect(),
+        )
+        .map_err(|e| Error::Pipeline(format!("mix shape: {e}")))?
     } else {
         let res = uvr_stem_audio::resample_stereo(&stereo, 44100)?;
-        Array2::from_shape_vec((2, res.num_frames()), res.to_interleaved())
-            .map_err(|e| Error::Pipeline(format!("mix shape: {e}")))?
+        Array2::from_shape_vec(
+            (2, res.num_frames()),
+            res.channels[0]
+                .iter()
+                .chain(res.channels[1].iter())
+                .copied()
+                .collect(),
+        )
+        .map_err(|e| Error::Pipeline(format!("mix shape: {e}")))?
     };
     // Sample mode: keep only the leading seconds of the mix.
     let mix = match request.sample_seconds {
@@ -573,10 +625,14 @@ fn run_job(
         None => mix,
     };
 
-    // 3. Model params + session
+    // 3. Load model session
     check_cancel(cancel)?;
     set_progress("load_model", 0.10);
-    let params = params_provider(&request.model_id)?;
+    let params = if request.architecture == uvr_stem_inference::Architecture::Mdx {
+        Some(params_provider(&request.model_id)?)
+    } else {
+        None
+    };
     let mut wrapper = session_factory(&request.model_id)?;
     if let Some((requested, active, fallback_used, detail)) = wrapper.provider_metadata() {
         let _ = event_tx.send(JobEvent::ProviderSelected {
@@ -588,22 +644,72 @@ fn run_job(
         });
     }
 
-    // 4. Inference with chunked progress
-    let sep = MdxSeparator::new(params, request.segment_size, request.overlap);
-    let mut frac = 0.10f32;
-    let source = {
-        let mut predict = |spec: &ndarray::Array4<f32>| -> Result<ndarray::Array4<f32>> {
+    // 4. Run the architecture-specific inference path.
+    let output_stems: Vec<(String, Vec<f32>)> =
+        if request.architecture == uvr_stem_inference::Architecture::Demucs {
             check_cancel(cancel)?;
-            wrapper.run(spec)
-        };
-        sep.demix(&mix, &mut predict, &mut |p| {
-            let f = 0.10 + 0.75 * p;
-            if (f - frac).abs() > 0.02 {
-                frac = f;
-                set_progress("inference", f);
+            const DEMUCS_CHUNK: usize = 343_980;
+            let mut accumulated: HashMap<String, Array2<f32>> = HashMap::new();
+            let chunks = mix.ncols().div_ceil(DEMUCS_CHUNK);
+            for chunk_index in 0..chunks {
+                check_cancel(cancel)?;
+                let begin = chunk_index * DEMUCS_CHUNK;
+                let end = (begin + DEMUCS_CHUNK).min(mix.ncols());
+                let mut block = Array2::<f32>::zeros((2, DEMUCS_CHUNK));
+                block
+                    .slice_mut(ndarray::s![.., ..end - begin])
+                    .assign(&mix.slice(ndarray::s![.., begin..end]));
+                let waveform = block.insert_axis(ndarray::Axis(0));
+                let separated = wrapper.run_waveform(&waveform)?;
+                for (name, audio) in separated {
+                    if audio.nrows() != 2 || audio.ncols() != DEMUCS_CHUNK {
+                        return Err(Error::Inference(format!(
+                            "Demucs stem {name} has unexpected shape {:?}",
+                            audio.shape()
+                        )));
+                    }
+                    let target = accumulated
+                        .entry(name)
+                        .or_insert_with(|| Array2::zeros((2, mix.ncols())));
+                    target
+                        .slice_mut(ndarray::s![.., begin..end])
+                        .assign(&audio.slice(ndarray::s![.., ..end - begin]));
+                }
+                set_progress(
+                    "inference",
+                    0.20 + 0.65 * (chunk_index + 1) as f32 / chunks as f32,
+                );
             }
-        })?
-    };
+            accumulated
+                .into_iter()
+                .map(|(name, audio)| (name, audio.into_raw_vec_and_offset().0))
+                .collect()
+        } else {
+            let sep = MdxSeparator::new(
+                params.ok_or_else(|| Error::Pipeline("MDX parameters missing".into()))?,
+                request.segment_size,
+                request.overlap,
+            );
+            let mut frac = 0.10f32;
+            let source = {
+                let mut predict = |spec: &ndarray::Array4<f32>| -> Result<ndarray::Array4<f32>> {
+                    check_cancel(cancel)?;
+                    wrapper.run(spec)
+                };
+                sep.demix(&mix, &mut predict, &mut |p| {
+                    let f = 0.10 + 0.75 * p;
+                    if (f - frac).abs() > 0.02 {
+                        frac = f;
+                        set_progress("inference", f);
+                    }
+                })?
+            };
+            let secondary = mix.to_owned() - source.to_owned();
+            vec![
+                ("Vocals".into(), source.into_raw_vec_and_offset().0),
+                ("Instrumental".into(), secondary.into_raw_vec_and_offset().0),
+            ]
+        };
 
     // 5. Export primary + secondary (mix - source) stems
     check_cancel(cancel)?;
@@ -635,23 +741,19 @@ fn run_job(
     )
     .map_err(Error::Pipeline)?;
 
-    let source_vec = source
-        .as_slice()
-        .ok_or_else(|| Error::Pipeline("source not contiguous".into()))?
-        .to_vec();
-    let secondary = mix.to_owned() - source.to_owned();
-    let secondary_vec = secondary
-        .as_slice()
-        .ok_or_else(|| Error::Pipeline("secondary not contiguous".into()))?
-        .to_vec();
-
     // Execute optional secondary stages after the primary separation. Each
     // stage receives only the requested stem and its original outputs remain
     // available for later stages and final export.
-    let mut workflow_stems: HashMap<String, Array2<f32>> = HashMap::from([
-        ("Vocals".into(), source.to_owned()),
-        ("Instrumental".into(), secondary.to_owned()),
-    ]);
+    let mut workflow_stems: HashMap<String, Array2<f32>> = HashMap::new();
+    for (name, data) in &output_stems {
+        if data.len() == mix.ncols() * 2 {
+            workflow_stems.insert(
+                name.clone(),
+                Array2::from_shape_vec((2, mix.ncols()), data.clone())
+                    .map_err(|error| Error::Pipeline(format!("workflow stem shape: {error}")))?,
+            );
+        }
+    }
     let mut workflow_outputs: Vec<(String, Vec<f32>)> = Vec::new();
     if let Some(workflow) = &request.workflow {
         set_progress("workflow", 0.76);
@@ -709,13 +811,21 @@ fn run_job(
         ExportFormatChoice::Mp3 => ExportFormat::Mp3,
     };
 
-    let mut selected: Vec<(&str, Vec<f32>)> = match request.export_stems {
-        ExportStems::Both => vec![("Vocals", source_vec), ("Instrumental", secondary_vec)],
-        ExportStems::Vocals => vec![("Vocals", source_vec)],
-        ExportStems::Instrumental => vec![("Instrumental", secondary_vec)],
-    };
+    let mut selected: Vec<(String, Vec<f32>)> =
+        if request.architecture == uvr_stem_inference::Architecture::Demucs {
+            output_stems
+        } else {
+            output_stems
+                .into_iter()
+                .filter(|(name, _)| match request.export_stems {
+                    ExportStems::Both => true,
+                    ExportStems::Vocals => name == "Vocals",
+                    ExportStems::Instrumental => name == "Instrumental",
+                })
+                .collect()
+        };
     for (name, data) in workflow_outputs {
-        selected.push((Box::leak(name.into_boxed_str()), data));
+        selected.push((name, data));
     }
 
     let mut created_paths: Vec<PathBuf> = Vec::new();
@@ -729,11 +839,17 @@ fn run_job(
         })?;
         let wav_path = out_dir.join(format!("{base}_({stem_name}).wav"));
         let wav_temp = out_dir.join(format!("{base}_({stem_name}).wav.part"));
+        if data.len() % 2 != 0 {
+            return Err(Error::Pipeline(format!(
+                "stem {stem_name} has an invalid interleaved buffer length"
+            )));
+        }
+        let channel_frames = data.len() / 2;
         let audio = uvr_stem_audio::decode::DecodedAudio {
             sample_rate: 44100,
             channels: vec![
-                data[0..data.len() / 2].to_vec(),
-                data[data.len() / 2..].to_vec(),
+                data[0..channel_frames].to_vec(),
+                data[channel_frames..].to_vec(),
             ],
         };
         // Write temporary files and atomically promote them only after encoding succeeds.
@@ -766,7 +882,7 @@ fn run_job(
                 created_paths.push(wav_path.clone());
                 let _ = event_tx.send(JobEvent::StemDone {
                     job_id,
-                    stem: stem_name.into(),
+                    stem: stem_name.clone(),
                     path: wav_path.display().to_string(),
                 });
             }
@@ -816,7 +932,7 @@ fn run_job(
                 created_paths.push(final_path.clone());
                 let _ = event_tx.send(JobEvent::StemDone {
                     job_id,
-                    stem: stem_name.into(),
+                    stem: stem_name.clone(),
                     path: final_path.display().to_string(),
                 });
             }
@@ -830,6 +946,144 @@ fn run_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct RealDemucsOps {
+        session: uvr_stem_inference::session::InferenceSession,
+        input_name: String,
+        output_name: String,
+    }
+
+    impl SessionOps for RealDemucsOps {
+        fn run(&mut self, _spec: &ndarray::Array4<f32>) -> Result<ndarray::Array4<f32>> {
+            Err(Error::Unsupported(
+                "MDX inference is not used by Demucs".into(),
+            ))
+        }
+
+        fn run_waveform(
+            &mut self,
+            waveform: &ndarray::Array3<f32>,
+        ) -> Result<Vec<(String, ndarray::Array2<f32>)>> {
+            let output = self
+                .session
+                .run_f32(&self.input_name, waveform.clone())?
+                .into_iter()
+                .find(|(name, _)| name == &self.output_name)
+                .ok_or_else(|| Error::Inference("Demucs output missing".into()))?
+                .1
+                .into_dimensionality::<ndarray::Ix4>()
+                .map_err(|error| Error::Inference(format!("Demucs output is not 4D: {error}")))?;
+            let names = ["Vocals", "Drums", "Bass", "Other"];
+            names
+                .iter()
+                .enumerate()
+                .map(|(index, name)| {
+                    let channels = output
+                        .index_axis(ndarray::Axis(1), index)
+                        .index_axis(ndarray::Axis(0), 0)
+                        .to_owned();
+                    Ok(((*name).to_string(), channels))
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn real_demucs_job_exports_all_four_stereo_stems_when_fixture_is_available() {
+        let Some(model_path) = std::env::var_os("UVR_DEMUCS_MODEL").map(PathBuf::from) else {
+            eprintln!("SKIP: set UVR_DEMUCS_MODEL to run the real Demucs job test");
+            return;
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let input_path = temp.path().join("fixture.wav");
+        let output_dir = temp.path().join("out");
+        let frames = 343_980;
+        let audio = uvr_stem_audio::decode::DecodedAudio {
+            sample_rate: 44100,
+            channels: vec![vec![0.01; frames], vec![-0.01; frames]],
+        };
+        encode_file(
+            &audio,
+            &input_path,
+            ExportFormat::Wav,
+            WavBitDepth::F32,
+            320,
+        )
+        .unwrap();
+
+        let factory: SessionFactory = Arc::new(move |_| {
+            let session = uvr_stem_inference::session::InferenceSession::load_with_policy(
+                &model_path,
+                uvr_stem_inference::ProviderPolicy {
+                    requested: uvr_stem_inference::DeviceKind::Cpu,
+                    allow_cpu_fallback: false,
+                },
+            )?;
+            let input_name = session.input_names[0].clone();
+            let output_name = session.output_names[0].clone();
+            Ok(Box::new(RealDemucsOps {
+                session,
+                input_name,
+                output_name,
+            }) as Box<dyn SessionOps>)
+        });
+        let params_provider: Arc<dyn Fn(&str) -> Result<MdxParams> + Send + Sync> =
+            Arc::new(|_| Err(Error::Unsupported("Demucs does not use MDX params".into())));
+        let request = JobRequest {
+            input_path: input_path.display().to_string(),
+            output_dir: output_dir.display().to_string(),
+            model_id: "htdemucs".into(),
+            architecture: uvr_stem_inference::Architecture::Demucs,
+            segment_size: 256,
+            overlap: 0.25,
+            export_format: ExportFormatChoice::Wav,
+            mp3_bitrate: 320,
+            use_gpu: false,
+            export_stems: ExportStems::Vocals,
+            sample_seconds: None,
+            filename_template: "{name}".into(),
+            separate_job_folder: false,
+            workflow: None,
+        };
+        let cancel = AtomicBool::new(false);
+        let (event_tx, event_rx) = crossbeam_channel::unbounded();
+        let handle = Arc::new(JobHandle {
+            id: 1,
+            status: Mutex::new(JobStatus::Running),
+            cancel: Arc::new(AtomicBool::new(false)),
+            estimated_bytes: 0,
+            stage: Mutex::new("queued".into()),
+            fraction: Mutex::new(0.0),
+            event_tx: Mutex::new(None),
+        });
+
+        run_job(
+            &request,
+            &factory,
+            &params_provider,
+            1,
+            &cancel,
+            &event_tx,
+            &handle,
+        )
+        .unwrap();
+
+        let stems: Vec<String> = event_rx
+            .try_iter()
+            .filter_map(|event| match event {
+                JobEvent::StemDone { stem, .. } => Some(stem),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stems.len(), 4);
+        for stem in ["Vocals", "Drums", "Bass", "Other"] {
+            let path = output_dir.join(format!("fixture_({stem}).wav"));
+            assert!(path.exists(), "missing exported stem {stem}");
+            let decoded = decode_file(&path).unwrap();
+            assert_eq!(decoded.num_channels(), 2);
+            assert_eq!(decoded.num_frames(), frames);
+        }
+    }
     use std::sync::Arc;
 
     #[test]
@@ -859,6 +1113,7 @@ mod tests {
             input_path: "/definitely/missing/input.wav".into(),
             output_dir: "/tmp".into(),
             model_id: "test".into(),
+            architecture: uvr_stem_inference::Architecture::Mdx,
             segment_size: 256,
             overlap: 0.25,
             export_format: ExportFormatChoice::Wav,
