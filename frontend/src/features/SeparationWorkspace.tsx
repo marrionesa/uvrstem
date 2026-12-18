@@ -142,7 +142,7 @@ export default function SeparationWorkspace() {
   const { t } = useI18n();
   const [inputPaths, setInputPaths] = useState<string[]>([]);
   const [previewInputPath, setPreviewInputPath] = useState("");
-  const readyModels = models.filter((m) => m.status === "ready" && (m.arch === "mdx" || m.arch === "demucs"));
+  const readyModels = models.filter((m) => m.status === "ready" && (m.arch === "mdx" || m.arch === "mdxc" || m.arch === "demucs"));
   const [initialProcessingData] = useState(loadProcessingData);
   const [storedData, setStoredData] = useState(initialProcessingData.data);
   const [storageError, setStorageError] = useState(initialProcessingData.error);

@@ -29,13 +29,23 @@ impl MdxStft {
     /// torch.stft(center=true): pad n_fft/2 zeros both sides, window, FFT,
     /// keep bins 0..=n_fft/2, pack re/im rows per channel, crop to dim_f.
     pub fn forward(&self, mix: &Array2<f32>) -> Result<Array3<f32>> {
+        self.forward_configured(mix, self.dim_f, None)
+    }
+
+    /// Forward transform with an explicit frequency crop and optional exact frame count.
+    pub fn forward_configured(
+        &self,
+        mix: &Array2<f32>,
+        dim_f: usize,
+        frames_override: Option<usize>,
+    ) -> Result<Array3<f32>> {
         let (c, t) = (mix.nrows(), mix.ncols());
         if c != 2 {
             return Err(Error::dsp("MDX STFT expects stereo input shaped [2, t]"));
         }
         let pad = self.n_fft / 2;
         let padded_len = t + 2 * pad;
-        let frames = 1 + (padded_len - self.n_fft) / self.hop_length;
+        let frames = frames_override.unwrap_or(1 + (padded_len - self.n_fft) / self.hop_length);
         let bins = self.n_fft / 2 + 1;
 
         let mut planner = FftPlanner::<f32>::new();
@@ -44,7 +54,7 @@ impl MdxStft {
             vec![Complex::new(0.0f32, 0.0f32); fft.get_inplace_scratch_len()];
         let mut buf: Vec<Complex<f32>> = vec![Complex::new(0.0, 0.0); self.n_fft];
 
-        let mut out = Array3::<f32>::zeros((4, self.dim_f, frames));
+        let mut out = Array3::<f32>::zeros((4, dim_f, frames));
         for ch in 0..c {
             for f in 0..frames {
                 let seg_start = f * self.hop_length;
@@ -58,7 +68,7 @@ impl MdxStft {
                     *b = Complex::new(s * self.window[i], 0.0);
                 }
                 fft.process_with_scratch(&mut buf, &mut scratch);
-                for bin in 0..bins.min(self.dim_f) {
+                for bin in 0..bins.min(dim_f) {
                     out[[ch * 2, bin, f]] = buf[bin].re;
                     out[[ch * 2 + 1, bin, f]] = buf[bin].im;
                 }

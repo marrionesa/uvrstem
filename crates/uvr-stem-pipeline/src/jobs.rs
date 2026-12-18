@@ -509,6 +509,11 @@ pub struct JobSnapshot {
 /// Operates at packed-spectrogram level: [1, 4, dim_f, frames] → prediction.
 pub trait SessionOps: Send {
     fn run(&mut self, spec: &ndarray::Array4<f32>) -> Result<ndarray::Array4<f32>>;
+    fn run_mdx23c(&mut self, _spec: &ndarray::Array4<f32>) -> Result<ndarray::ArrayD<f32>> {
+        Err(Error::Unsupported(
+            "MDX23C inference is not configured for this model".into(),
+        ))
+    }
     fn run_waveform(
         &mut self,
         _waveform: &ndarray::Array3<f32>,
@@ -646,7 +651,30 @@ fn run_job(
 
     // 4. Run the architecture-specific inference path.
     let output_stems: Vec<(String, Vec<f32>)> =
-        if request.architecture == uvr_stem_inference::Architecture::Demucs {
+        if request.architecture == uvr_stem_inference::Architecture::MdxC {
+            let mut frac = 0.10f32;
+            let (vocals, instrumental) = crate::mdx23c::demix(
+                &mix,
+                &mut |spec| {
+                    check_cancel(cancel)?;
+                    wrapper.run_mdx23c(spec)
+                },
+                &mut |fraction| {
+                    let value = 0.10 + 0.75 * fraction;
+                    if (value - frac).abs() > 0.02 {
+                        frac = value;
+                        set_progress("inference", value);
+                    }
+                },
+            )?;
+            vec![
+                ("Vocals".into(), vocals.into_raw_vec_and_offset().0),
+                (
+                    "Instrumental".into(),
+                    instrumental.into_raw_vec_and_offset().0,
+                ),
+            ]
+        } else if request.architecture == uvr_stem_inference::Architecture::Demucs {
             check_cancel(cancel)?;
             const DEMUCS_CHUNK: usize = 343_980;
             let mut accumulated: HashMap<String, Array2<f32>> = HashMap::new();

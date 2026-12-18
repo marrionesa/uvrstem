@@ -3,6 +3,7 @@
 pub mod ensemble;
 pub mod jobs;
 pub mod mdx;
+pub mod mdx23c;
 pub mod workflow;
 
 pub use ensemble::{weighted_audio, weighted_spectral, EnsembleMember};

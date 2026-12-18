@@ -1,6 +1,7 @@
 //! Provider (device) detection for ONNX Runtime.
 
 use ndarray::{Array3, Array4, ArrayD, Axis};
+use ort::value::{TensorElementType, ValueType};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use uvr_stem_core::{Error, Result, StemKind};
@@ -305,6 +306,82 @@ impl InferenceBackend for DemucsBackend {
     }
 }
 
+pub fn validate_mdx23c_metadata(session: &crate::session::InferenceSession) -> Result<()> {
+    let input = session
+        .input_types()
+        .first()
+        .ok_or_else(|| Error::Inference("MDX23C ONNX graph exposes no inputs".into()))?;
+    let output = session
+        .output_types()
+        .first()
+        .ok_or_else(|| Error::Inference("MDX23C ONNX graph exposes no outputs".into()))?;
+    if session.input_names.len() != 1 || session.output_names.len() != 1 {
+        return Err(Error::Unsupported(format!("MDX23C graph must have one input and one packed output; found {} inputs and {} outputs", session.input_names.len(), session.output_names.len())));
+    }
+    let expected_input = [1, 16, 1024, 128];
+    let expected_output = [1, 2, 16, 1024, 128];
+    for (label, metadata, expected) in [
+        ("input", input, &expected_input[..]),
+        ("output", output, &expected_output[..]),
+    ] {
+        match metadata {
+            ValueType::Tensor {
+                ty: TensorElementType::Float32,
+                shape,
+                ..
+            } if &**shape == expected => {}
+            other => {
+                return Err(Error::Unsupported(format!(
+                    "MDX23C ONNX {label} metadata must be float32 {expected:?}; got {other}"
+                )))
+            }
+        }
+    }
+    Ok(())
+}
+
+struct Mdx23cBackendSession {
+    session: crate::session::InferenceSession,
+    capabilities: BackendCapabilities,
+}
+
+impl BackendSession for Mdx23cBackendSession {
+    fn capabilities(&self) -> &BackendCapabilities {
+        &self.capabilities
+    }
+
+    fn run(&mut self, input: Array4<f32>) -> Result<Vec<BackendOutput>> {
+        if input.shape() != [1, 16, 1024, 128] {
+            return Err(Error::Inference(format!(
+                "MDX23C packed input must be [1,16,1024,128], got {:?}",
+                input.shape()
+            )));
+        }
+        let input_name = self.session.input_names[0].clone();
+        let output = self
+            .session
+            .run_f32(&input_name, input)?
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::Inference("MDX23C graph returned no output".into()))?
+            .1;
+        if output.shape() != [1, 2, 16, 1024, 128] {
+            return Err(Error::Inference(format!(
+                "MDX23C output must be [1,2,16,1024,128], got {:?}",
+                output.shape()
+            )));
+        }
+        Ok([StemKind::VOCALS, StemKind::INSTRUMENTAL]
+            .into_iter()
+            .enumerate()
+            .map(|(index, stem)| BackendOutput {
+                stem: StemKind::new(stem),
+                tensor: output.index_axis(Axis(1), index).to_owned(),
+            })
+            .collect())
+    }
+}
+
 pub struct MdxBackend {
     capabilities: BackendCapabilities,
 }
@@ -345,13 +422,8 @@ impl InferenceBackend for MdxCBackend {
     }
     fn load(&self, path: &Path, policy: ProviderPolicy) -> Result<Box<dyn BackendSession>> {
         let session = crate::session::InferenceSession::load_with_policy(path, policy)?;
-        if session.output_names.len() != 2 {
-            return Err(Error::Unsupported(format!(
-                "MDX23C/MDXC requires a two-stem ONNX graph; found {} outputs",
-                session.output_names.len()
-            )));
-        }
-        Ok(Box::new(MdxBackendSession {
+        validate_mdx23c_metadata(&session)?;
+        Ok(Box::new(Mdx23cBackendSession {
             session,
             capabilities: self.capabilities.clone(),
         }))

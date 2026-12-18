@@ -126,7 +126,7 @@ impl ModelCatalog {
             compatible_cpu: true,
             compatible_gpu: arch != ModelArch::Vr,
             status: match arch {
-                ModelArch::Mdx | ModelArch::Demucs => ModelStatus::Ready,
+                ModelArch::Mdx | ModelArch::MdxC | ModelArch::Demucs => ModelStatus::Ready,
                 _ => ModelStatus::NeedsConversion,
             },
             integrity: crate::manifest::IntegrityStatus::Unverified,

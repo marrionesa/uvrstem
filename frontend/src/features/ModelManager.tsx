@@ -5,7 +5,7 @@ import { useI18n } from "../i18n";
 
 const ARCH_INFO: Record<string, string> = {
   mdx: "MDX-Net ONNX — runs natively via ONNX Runtime",
-  mdxc: "MDX23C/MDXC — PyTorch arch, conversion planned",
+  mdxc: "MDX23C/MDXC — imports the validated 128-frame ONNX network",
   vr: "VR architecture — requires .pth→ONNX conversion (planned)",
   demucs: "Demucs v3/v4 — requires checkpoint conversion (planned)",
 };

@@ -48,6 +48,8 @@ pub struct InferenceSession {
     pub model_path: PathBuf,
     pub input_names: Vec<String>,
     pub output_names: Vec<String>,
+    input_types: Vec<ort::value::ValueType>,
+    output_types: Vec<ort::value::ValueType>,
     use_gpu: bool,
     pub provider_status: ProviderStatus,
 }
@@ -144,12 +146,24 @@ impl InferenceSession {
             .iter()
             .map(|o| o.name().to_string())
             .collect();
+        let input_types = session
+            .inputs()
+            .iter()
+            .map(|outlet| outlet.dtype().clone())
+            .collect();
+        let output_types = session
+            .outputs()
+            .iter()
+            .map(|outlet| outlet.dtype().clone())
+            .collect();
 
         Ok(Self {
             session,
             model_path: path.to_path_buf(),
             input_names,
             output_names,
+            input_types,
+            output_types,
             use_gpu,
             provider_status: ProviderStatus {
                 requested: if use_gpu {
@@ -205,6 +219,14 @@ impl InferenceSession {
             out.push((name.clone(), view.to_owned()));
         }
         Ok(out)
+    }
+
+    pub fn input_types(&self) -> &[ort::value::ValueType] {
+        &self.input_types
+    }
+
+    pub fn output_types(&self) -> &[ort::value::ValueType] {
+        &self.output_types
     }
 
     pub fn input_count(&self) -> usize {

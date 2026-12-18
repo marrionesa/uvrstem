@@ -80,6 +80,37 @@ fn validate_model(state: State<'_, AppState>, model_id: String) -> Result<ModelE
                 model.status
             )));
         }
+        if model.arch == uvr_stem_models::ModelArch::MdxC {
+            let backend = uvr_stem_inference::MdxCBackend::new();
+            let policy = uvr_stem_inference::ProviderPolicy {
+                requested: uvr_stem_inference::DeviceKind::Cpu,
+                allow_cpu_fallback: false,
+            };
+            let mut session =
+                uvr_stem_inference::InferenceBackend::load(&backend, &model.file, policy)?;
+            let probe = ndarray::Array4::<f32>::zeros((1, 16, 1024, 128));
+            let outputs = session.run(probe)?;
+            if outputs.len() != 2
+                || outputs
+                    .iter()
+                    .any(|output| output.tensor.shape() != [16, 1024, 128])
+            {
+                return Err(Error::Inference(
+                    "MDX23C validation inference returned unexpected target tensors".into(),
+                ));
+            }
+            return Ok(());
+        }
+        if model.arch == uvr_stem_models::ModelArch::Demucs {
+            let backend = uvr_stem_inference::DemucsBackend::new();
+            let policy = uvr_stem_inference::ProviderPolicy {
+                requested: uvr_stem_inference::DeviceKind::Cpu,
+                allow_cpu_fallback: false,
+            };
+            let _session =
+                uvr_stem_inference::InferenceBackend::load(&backend, &model.file, policy)?;
+            return Ok(());
+        }
         let params = mdx_params_for(&model)?;
         let mut session = InferenceSession::load(&model.file)?;
         let input = session
@@ -401,8 +432,21 @@ fn estimate_job_memory(
             model.size_bytes,
             resampled_frames,
             44100,
-            segment_size,
-            params.as_ref().map(|params| params.dim_f).unwrap_or(2048),
+            if model.arch == uvr_stem_models::ModelArch::MdxC {
+                128
+            } else {
+                segment_size
+            },
+            params
+                .as_ref()
+                .map(|params| params.dim_f)
+                .unwrap_or_else(|| {
+                    if model.arch == uvr_stem_models::ModelArch::MdxC {
+                        4096
+                    } else {
+                        2048
+                    }
+                }),
             stem_count,
         )
         .ok_or_else(|| "could not estimate resource requirements".to_string())?
@@ -710,6 +754,7 @@ fn submit_job(
         uvr_stem_models::ModelArch::Mdx => uvr_stem_inference::Architecture::Mdx,
     };
     if architecture != uvr_stem_inference::Architecture::Mdx
+        && architecture != uvr_stem_inference::Architecture::MdxC
         && architecture != uvr_stem_inference::Architecture::Demucs
     {
         return Err("this model architecture is not supported by the separation job yet".into());
@@ -719,7 +764,16 @@ fn submit_job(
     } else {
         None
     };
-    let dim_f = params.as_ref().map(|params| params.dim_f).unwrap_or(2048);
+    let dim_f = params
+        .as_ref()
+        .map(|params| params.dim_f)
+        .unwrap_or_else(|| {
+            if architecture == uvr_stem_inference::Architecture::MdxC {
+                4096
+            } else {
+                2048
+            }
+        });
 
     // Session factory: load ONNX via ONNX Runtime when ready, otherwise fail honestly
     let model_path = entry.file.clone();
@@ -742,6 +796,9 @@ fn submit_job(
             allow_cpu_fallback: cpu_fallback,
         };
         let session = InferenceSession::load_with_policy(&model_path, policy)?;
+        if architecture == uvr_stem_inference::Architecture::MdxC {
+            uvr_stem_inference::backend::validate_mdx23c_metadata(&session)?;
+        }
         let provider_status = session.provider_status.clone();
         let provider_metadata = Some((
             format!("{:?}", provider_status.requested).to_lowercase(),
@@ -765,6 +822,18 @@ fn submit_job(
                 .into_dimensionality::<ndarray::Ix4>()
                 .map_err(|e| Error::Inference(format!("output not 4D: {e}")))?;
             Ok(view4.to_owned())
+        };
+        let mdx23c_session = Arc::clone(&session);
+        let mdx23c_run = if architecture == uvr_stem_inference::Architecture::MdxC {
+            Some(Box::new(move |spec: &ndarray::Array4<f32>| -> std::result::Result<ndarray::ArrayD<f32>, Error> {
+                let mut session = mdx23c_session.lock().map_err(|error| Error::Inference(error.to_string()))?;
+                let input_name = session.input_names.first().cloned().ok_or_else(|| Error::Inference("MDX23C model exposes no input".into()))?;
+                let mut outputs = session.run_f32(&input_name, spec.clone())?;
+                if outputs.len() != 1 { return Err(Error::Inference(format!("MDX23C must return one packed target tensor, found {}", outputs.len()))); }
+                Ok(outputs.remove(0).1)
+            }) as Box<dyn FnMut(&ndarray::Array4<f32>) -> std::result::Result<ndarray::ArrayD<f32>, Error> + Send>)
+        } else {
+            None
         };
         let waveform_run = if architecture == uvr_stem_inference::Architecture::Demucs {
             let input_name = session
@@ -800,6 +869,7 @@ fn submit_job(
         };
         Ok(Box::new(SessionOpsImpl {
             run: Box::new(run),
+            mdx23c_run,
             waveform_run,
             provider_metadata,
         }) as Box<dyn uvr_stem_pipeline::jobs::SessionOps>)
@@ -867,7 +937,11 @@ fn submit_job(
             entry.size_bytes,
             resampled_frames,
             44100,
-            req.segment_size,
+            if architecture == uvr_stem_inference::Architecture::MdxC {
+                128
+            } else {
+                req.segment_size
+            },
             dim_f,
             stem_count,
         )
@@ -906,6 +980,12 @@ type PredictFn = Box<
 
 struct SessionOpsImpl {
     run: PredictFn,
+    mdx23c_run: Option<
+        Box<
+            dyn FnMut(&ndarray::Array4<f32>) -> std::result::Result<ndarray::ArrayD<f32>, Error>
+                + Send,
+        >,
+    >,
     waveform_run: Option<
         Box<
             dyn FnMut(
@@ -924,6 +1004,15 @@ impl uvr_stem_pipeline::jobs::SessionOps for SessionOpsImpl {
         spec: &ndarray::Array4<f32>,
     ) -> std::result::Result<ndarray::Array4<f32>, uvr_stem_core::Error> {
         (self.run)(spec)
+    }
+
+    fn run_mdx23c(
+        &mut self,
+        spec: &ndarray::Array4<f32>,
+    ) -> std::result::Result<ndarray::ArrayD<f32>, Error> {
+        self.mdx23c_run.as_mut().ok_or_else(|| {
+            Error::Unsupported("MDX23C inference is not configured for this model".into())
+        })?(spec)
     }
 
     fn run_waveform(
