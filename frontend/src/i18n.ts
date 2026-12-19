@@ -5,7 +5,7 @@ const messages = {
   es: {
     back: "← Volver", goHome: "Ir a la ventana principal",
     menuModels: "Modelos y descargas", menuQueue: "Procesamiento e historial",
-    menuTools: "Herramientas de audio", menuHardware: "Hardware", menuSettings: "Ajustes",
+    menuTools: "Herramientas de audio", menuHardware: "Hardware", menuSettings: "Ajustes", menuAbout: "About",
     settings: "Ajustes", language: "Idioma", languageDescription: "Elige el idioma de la interfaz.",
     spanish: "Español", english: "Inglés", engineDefaults: "Valores predeterminados del motor",
     sampleRate: "Frecuencia de muestreo", segmentSize: "Tamaño de segmento predeterminado",
@@ -92,7 +92,7 @@ const messages = {
   en: {
     back: "← Back", goHome: "Go to the main window",
     menuModels: "Models & downloads", menuQueue: "Processing & history",
-    menuTools: "Audio tools", menuHardware: "Hardware", menuSettings: "Settings",
+    menuTools: "Audio tools", menuHardware: "Hardware", menuSettings: "Settings", menuAbout: "About",
     settings: "Settings", language: "Language", languageDescription: "Choose the interface language.",
     spanish: "Spanish", english: "English", engineDefaults: "Engine defaults",
     sampleRate: "Working sample rate", segmentSize: "Default segment size",

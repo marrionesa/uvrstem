@@ -6,6 +6,7 @@ import ProcessingQueue from "./features/ProcessingQueue";
 import AudioTools from "./features/AudioTools";
 import HardwareMonitor from "./features/HardwareMonitor";
 import Settings from "./features/Settings";
+import About from "./features/About";
 import { useI18n } from "./i18n";
 
 const SECTIONS: Record<string, () => JSX.Element> = {
@@ -16,6 +17,7 @@ const SECTIONS: Record<string, () => JSX.Element> = {
   tools: AudioTools,
   hardware: HardwareMonitor,
   settings: Settings,
+  about: About,
 };
 
 export default function App() {

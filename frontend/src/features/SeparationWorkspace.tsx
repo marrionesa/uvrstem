@@ -4,6 +4,7 @@ import { api, listenFileDrops, openExternalUrl, pickDirectory, pickFiles } from 
 import WaveformPlayer from "../components/WaveformPlayer";
 import ResultsStudio from "../components/ResultsStudio";
 import { useI18n } from "../i18n";
+import packageInfo from "../../package.json";
 
 const AUDIO_EXTS = ["wav", "mp3", "flac", "ogg", "m4a", "aac", "wma", "aiff", "opus", "webm"];
 /** Length of the input processed when sample mode is enabled. */
@@ -412,6 +413,7 @@ export default function SeparationWorkspace() {
               <button onClick={() => { setSection("tools"); setMenuAnchor(null); }}>{t("menuTools")}</button>
               <button onClick={() => { setSection("hardware"); setMenuAnchor(null); }}>{t("menuHardware")}</button>
               <button onClick={() => { setSection("settings"); setMenuAnchor(null); }}>{t("menuSettings")}</button>
+              <button onClick={() => { setSection("about"); setMenuAnchor(null); }}>{t("menuAbout")}</button>
             </nav>
           </>}
         </div>
@@ -597,6 +599,7 @@ export default function SeparationWorkspace() {
               <button onClick={() => { setSection("tools"); setMenuAnchor(null); }}>{t("menuTools")}</button>
               <button onClick={() => { setSection("hardware"); setMenuAnchor(null); }}>{t("menuHardware")}</button>
               <button onClick={() => { setSection("settings"); setMenuAnchor(null); }}>{t("menuSettings")}</button>
+              <button onClick={() => { setSection("about"); setMenuAnchor(null); }}>{t("menuAbout")}</button>
             </nav>
           </>}
         </div>
@@ -627,7 +630,7 @@ export default function SeparationWorkspace() {
             });
           }}
           className="text-cyan-400 hover:text-accent-violet hover:underline"
-        >Mario R · @marrionesa</a> · {t("footer")}
+        >Mario R · @marrionesa</a> · v{packageInfo.version}
       </footer>
     </div>
   );

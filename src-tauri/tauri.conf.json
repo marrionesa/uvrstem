@@ -19,11 +19,11 @@
     "windows": [
       {
         "title": "UVR Stem",
-        "width": 640,
-        "height": 530,
-        "minWidth": 500,
-        "minHeight": 600,
-        "resizable": true,
+        "width": 850,
+        "height": 800,
+        "minWidth": 850,
+        "minHeight": 800,
+        "resizable": false,
         "center": true
       }
     ],

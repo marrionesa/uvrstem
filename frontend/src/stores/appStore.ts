@@ -40,7 +40,8 @@ interface AppState {
     | "queue"
     | "tools"
     | "hardware"
-    | "settings";
+    | "settings"
+    | "about";
   setSection: (s: AppState["section"]) => void;
 
   // Backend status
