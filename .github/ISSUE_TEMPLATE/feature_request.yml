@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a focused improvement to UVR Stem.
+title: "feature: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What user need or limitation would this address?
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Expected user benefit
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: Describe what the user should be able to do.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or constraints
+      description: Include relevant technical, platform, privacy, or licensing constraints.
+    validations:
+      required: false

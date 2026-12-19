@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a reproducible problem with UVR Stem.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Please do not attach private audio, copyrighted media, model weights, credentials, or unredacted sensitive logs."
+  - type: input
+    id: version
+    attributes:
+      label: UVR Stem version
+      description: The app version or commit you are using.
+      placeholder: "0.1.1"
+    validations:
+      required: true
+  - type: input
+    id: operating-system
+    attributes:
+      label: Operating system
+      description: Include version and architecture when known.
+      placeholder: "Ubuntu 24.04 x64"
+    validations:
+      required: true
+  - type: input
+    id: backend-model
+    attributes:
+      label: Backend or model
+      description: Name the backend and model involved, if relevant.
+    validations:
+      required: false
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: List the steps using non-private example files where possible.
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant sanitized logs
+      description: Remove usernames, local paths, tokens, private URLs, and other sensitive information.
+      render: text
+    validations:
+      required: false
