@@ -606,7 +606,7 @@ export default function SeparationWorkspace() {
         <button className="start-button" onClick={start} disabled={busy || inputPaths.length === 0 || !preferences.outputDir || !preferences.modelId}>
           {busy ? t("processing") : sampleMode ? t("previewThirtySeconds") : t("startProcessing")}
         </button>
-        <button className="utility-button" onClick={() => setSection("queue")} title={t("viewQueue")}>■</button>
+        <button className="utility-button" onClick={() => setSection("queue")} title={t("viewQueue")} aria-label={t("viewQueue")}>■</button>
       </div>
 
       {error && <div className="compact-error">{error}</div>}
