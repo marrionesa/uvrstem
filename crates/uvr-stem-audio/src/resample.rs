@@ -164,6 +164,37 @@ mod tests {
     }
 
     #[test]
+    fn time_stretch_accepts_inclusive_factor_limits() {
+        let audio = sine(1, 1.0, 8, 1.0);
+        for factor in [0.25, 4.0] {
+            assert!(time_stretch(&audio, factor).is_ok(), "factor={factor}");
+        }
+    }
+
+    #[test]
+    fn time_stretch_rejects_invalid_factors() {
+        let audio = sine(1, 1.0, 8, 1.0);
+        for factor in [0.249, 4.001, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(time_stretch(&audio, factor).is_err(), "factor={factor}");
+        }
+    }
+
+    #[test]
+    fn time_stretch_rejects_empty_audio() {
+        for channels in [vec![vec![]], vec![]] {
+            let audio = DecodedAudio {
+                sample_rate: 8,
+                channels,
+            };
+            assert!(
+                time_stretch(&audio, 1.0).is_err(),
+                "channels={}",
+                audio.num_channels()
+            );
+        }
+    }
+
+    #[test]
     fn time_stretch_changes_duration_and_pitch_shift_preserves_it() {
         let a = sine(2, 0.2, 44100, 440.0);
         let slower = time_stretch(&a, 1.5).unwrap();
