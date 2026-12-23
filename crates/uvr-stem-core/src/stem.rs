@@ -107,4 +107,22 @@ mod tests {
         assert_eq!(set.frames, 1_024);
         assert_eq!(set.get(StemKind::VOCALS).unwrap().is_primary, true);
     }
+
+    #[test]
+    fn validate_alignment_rejects_invalid_metadata_and_empty_stems() {
+        let mut zero_rate = StemSet::new(0, 2, 1_024);
+        zero_rate.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(zero_rate.validate_alignment().is_err());
+
+        let mut zero_channels = StemSet::new(44_100, 0, 1_024);
+        zero_channels.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(zero_channels.validate_alignment().is_err());
+
+        let empty_stems = StemSet::new(44_100, 2, 1_024);
+        assert!(empty_stems.validate_alignment().is_err());
+
+        let mut valid = StemSet::new(44_100, 2, 1_024);
+        valid.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(valid.validate_alignment().is_ok());
+    }
 }
