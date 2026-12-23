@@ -106,4 +106,34 @@ mod tests {
         assert_eq!(audio.channels[0][0], 0.1);
         assert!(analyze(&normalized).unwrap().peak <= 0.9 + f32::EPSILON);
     }
+    #[test]
+    fn analyze_handles_silence_and_rejects_invalid_audio() {
+        let silence = DecodedAudio {
+            sample_rate: 48_000,
+            channels: vec![vec![0.0; 128], vec![0.0; 128]],
+        };
+        let metrics = analyze(&silence).unwrap();
+        assert_eq!(metrics.peak, 0.0);
+        assert_eq!(metrics.rms, 0.0);
+        assert_eq!(metrics.clipped_samples, 0);
+        assert!(metrics.lufs.is_infinite() && metrics.lufs.is_sign_negative());
+
+        let empty_frames = DecodedAudio {
+            sample_rate: 48_000,
+            channels: vec![Vec::new()],
+        };
+        assert!(analyze(&empty_frames).is_err());
+
+        let no_channels = DecodedAudio {
+            sample_rate: 48_000,
+            channels: Vec::new(),
+        };
+        assert!(analyze(&no_channels).is_err());
+
+        let zero_rate = DecodedAudio {
+            sample_rate: 0,
+            channels: vec![vec![0.1; 16]],
+        };
+        assert!(analyze(&zero_rate).is_err());
+    }
 }
