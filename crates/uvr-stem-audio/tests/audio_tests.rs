@@ -36,6 +36,23 @@ fn test_stereo_from_interleaved_roundtrip() {
 }
 
 #[test]
+fn test_from_interleaved_rejects_zero_channels() {
+    assert!(DecodedAudio::from_interleaved(&[0.1, 0.2], 0, 44100).is_err());
+}
+
+#[test]
+fn test_from_interleaved_rejects_non_divisible_buffer() {
+    assert!(DecodedAudio::from_interleaved(&[0.1, 0.2, 0.3], 2, 44100).is_err());
+}
+
+#[test]
+fn test_from_interleaved_accepts_empty_buffer() {
+    let audio = DecodedAudio::from_interleaved(&[], 2, 44100).unwrap();
+    assert_eq!(audio.num_channels(), 2);
+    assert_eq!(audio.num_frames(), 0);
+}
+
+#[test]
 fn test_mono_to_stereo() {
     let a = sine(1, 0.5, 44100, 220.0);
     let s = a.to_stereo().unwrap();
