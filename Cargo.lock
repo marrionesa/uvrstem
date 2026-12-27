@@ -5372,7 +5372,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-audio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "flacenc",
  "hound",
@@ -5387,7 +5387,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5395,7 +5395,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam-channel",
  "ndarray",
@@ -5418,7 +5418,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-dsp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rustfft",
  "thiserror 2.0.21",
@@ -5427,11 +5427,11 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-formats"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "uvr-stem-inference"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libloading 0.8.9",
  "ndarray",
@@ -5445,7 +5445,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-models"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -5459,7 +5459,7 @@ dependencies = [
 
 [[package]]
 name = "uvr-stem-pipeline"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "crossbeam-channel",
  "ndarray",
