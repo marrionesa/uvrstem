@@ -4,5 +4,6 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: process.env.GITHUB_PAGES === "true" ? "/uvrstem/" : "/",
   plugins: [react()],
+  server: { port: 5174, strictPort: true },
   build: { target: "es2021", sourcemap: false },
 });

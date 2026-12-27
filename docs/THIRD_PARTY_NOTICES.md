@@ -1,6 +1,6 @@
 # Third-Party Notices — UVR Stem
 
-This is a high-level package inventory, not a generated complete license report. Package versions are resolved in `Cargo.lock` and `frontend/package-lock.json`; verify each package's current license and include required notices before distributing a binary.
+This is a high-level package inventory, not a generated complete license report. Package versions are resolved in `Cargo.lock`, `frontend/package-lock.json`, and `website-uvrstem/package-lock.json`; verify each package's current license and include required notices before distributing a binary.
 
 ## Rust components
 
@@ -20,7 +20,7 @@ MP3 encoding includes LAME components. Review the applicable license and distrib
 
 ## Frontend components
 
-The frontend uses React, React DOM, Zustand, Vite, TypeScript, Tailwind CSS, and Tauri JavaScript packages. Check their licenses from the resolved lockfile before release.
+The desktop frontend uses React, React DOM, Zustand, Vite, TypeScript, Tailwind CSS, and Tauri JavaScript packages. The landing page also uses React, Vite, TypeScript, and Lucide React icons. Check their licenses from the resolved lockfiles before release.
 
 ## Model files
 

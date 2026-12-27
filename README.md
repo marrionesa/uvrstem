@@ -11,7 +11,7 @@
 [![Rust](https://img.shields.io/badge/engine-Rust-9b87f5.svg)](https://www.rust-lang.org/)
 [![Desktop: Tauri](https://img.shields.io/badge/desktop-Tauri-16cbd6.svg)](https://tauri.app/)
 
-[Features](#features) · [Screenshots](#screenshots) · [Get started](#get-started) · [Models](#models) · [Development](#development) · [Roadmap](docs/ROADMAP.md) · [Roadmap and scope](#roadmap-and-scope)
+[Features](#features) · [Screenshots](#screenshots) · [Get started](#get-started) · [Models](#models) · [Development](#development) · [Current scope](#roadmap-and-scope)
 
 </div>
 
@@ -27,26 +27,32 @@ The project is under active development. The capabilities below describe what is
 
 **Separation workspace**
 
-<img src="docs/images/uvr-stem-options.png" alt="UVR Stem separation workspace with audio format options" width="640" />
+<img src="docs/images/uvr-stem-separation-current.png" alt="Current UVR Stem separation workspace with model, workflow, and output controls" width="640" />
 
 **Model manager**
 
-<img src="docs/images/uvr-stem-models.png" alt="UVR Stem model manager with downloadable models" width="640" />
+<img src="docs/images/uvr-stem-model-manager-current.png" alt="Current UVR Stem model manager with compatibility and validation details" width="640" />
 
-**Audio tools**
+**Settings and diagnostics**
 
-<img src="docs/images/uvr-stem-tools.png" alt="UVR Stem audio tools and current implementation status" width="640" />
+<img src="docs/images/uvr-stem-settings-current.png" alt="Current UVR Stem settings, provider status, and diagnostic report" width="640" />
+
+**About and documentation**
+
+<img src="docs/images/uvr-stem-about-current.png" alt="Current UVR Stem About screen and documentation links" width="640" />
 
 </div>
 
 ## Features
 
 - **Local processing:** audio stays on your machine while it is being separated.
-- **MDX-Net inference:** run supported MDX-Net ONNX models with the CPU execution provider.
-- **Model downloads:** browse and download the curated model catalog in the app, with file integrity checks; local ONNX models can also be imported.
+- **Multiple inference backends:** run supported MDX-Net, MDX23C/MDXC, and Demucs ONNX models with the CPU execution provider. Model-family support is subject to the documented tensor and parameter requirements.
+- **Model downloads:** browse and download the curated model catalog, with expected-size checks and local SHA-256 identification. Local ONNX models and checkpoints can be imported; checkpoints need conversion before inference.
 - **Common audio formats:** decode supported input formats and export stems as WAV, FLAC, or MP3.
 - **Audio preview:** inspect decoded input/output waveforms, play local files, and process a preview capped at 30 seconds.
 - **Useful controls:** select segment size, overlap, output format, and vocal or instrumental output options.
+- **Processing workflows:** run supported secondary refinement stages. The Rust pipeline also provides weighted audio and spectral ensemble primitives; the desktop app does not yet expose a general ensemble interface.
+- **Audio tools:** the Rust/Tauri backend implements denoising, de-reverb, time stretch, pitch shift, normalization, and batch format conversion. The current Audio Tools screen does not expose these operations, and batch conversion has no dedicated screen.
 - **Job management:** FIFO, bounded-concurrency processing with pending, running, completed, failed, and cancelled states.
 - **System visibility:** view CPU, memory, and inference-provider information.
 - **Resource guidance:** see model/audio/STFT/inference/output estimates and warnings for constrained memory budgets.
@@ -56,7 +62,7 @@ The project is under active development. The capabilities below describe what is
 
 ### Download
 
-Visit [GitHub Releases](https://github.com/marrionesa/uvrstem/releases) for available public desktop builds. Linux and Windows are currently supported release targets; macOS builds are planned for a later release.
+Visit [GitHub Releases](https://github.com/marrionesa/uvrstem/releases) for available public desktop builds. The current release workflow builds Linux and Windows bundles; it does not build macOS bundles.
 
 ### Run from source
 
@@ -95,9 +101,9 @@ Review model publisher terms before using or redistributing model files. See [Mo
 
 ## Roadmap and scope
 
-The current separation engine supports MDX-Net models through ONNX Runtime and the CPU execution provider. CUDA may be available in builds configured with the relevant feature and runtime libraries; it is not guaranteed by default.
+The separation engine supports MDX-Net, MDX23C/MDXC, and Demucs ONNX paths through ONNX Runtime and the CPU execution provider. This does not mean every model file in those families is compatible: check model metadata and validation status in [Models and compatibility](docs/MODELS.md). CUDA may be available in builds configured with the relevant feature and runtime libraries; it is not guaranteed by default.
 
-The following are **not implemented yet**: VR, MDX23C/MDXC, Demucs, chained models, ensembles, denoising, de-reverb, vocal splitting, and standalone batch format conversion. The Audio Tools screen reports planned work separately from available features.
+Audio processing includes secondary refinement workflows, weighted audio/spectral ensemble primitives, denoising, de-reverb, time stretch, pitch shift, normalization, and backend batch conversion. The Audio Tools screen does not yet expose all of these operations, and batch conversion has no dedicated UI. VR inference, vocal splitting, arbitrary model chaining, broad per-model quality guarantees, and macOS release bundles are not currently supported. See [Development notes](docs/DEVELOPMENT.md) for implementation and validation limits.
 
 ## Development
 
@@ -109,10 +115,11 @@ The workspace is organized into a desktop frontend, a Tauri integration layer, a
 | `src-tauri/` | Desktop integration, commands, and application state |
 | `crates/uvr-stem-audio` | Audio decoding, resampling, and export |
 | `crates/uvr-stem-dsp` | STFT/ISTFT and window functions |
-| `crates/uvr-stem-inference` | ONNX Runtime sessions and provider detection |
+| `crates/uvr-stem-inference` | MDX, MDX23C/MDXC, and Demucs ONNX sessions and provider detection |
 | `crates/uvr-stem-models` | Model catalog, downloads, and metadata |
 | `crates/uvr-stem-pipeline` | MDX inference and processing jobs |
 | `crates/uvr-stem-core`, `uvr-stem-formats` | Shared types, errors, and output naming |
+| `website-uvrstem/` | Download landing page and embedded shared frontend preview |
 
 Useful checks before submitting a change:
 
@@ -123,12 +130,13 @@ npm run build --prefix frontend
 git diff --check
 ```
 
-GitHub Actions runs CI on pushes and pull requests. Desktop releases currently target Linux and Windows; macOS builds are planned for a later release. Publishing the Rust libraries to crates.io is a separate, manual workflow. See [Contributing](CONTRIBUTING.md), [Development notes](docs/DEVELOPMENT.md), and the [roadmap](docs/ROADMAP.md).
+GitHub Actions runs CI on pushes and pull requests. Desktop releases currently target Linux and Windows; macOS bundles are not included. Publishing the Rust libraries to crates.io is a separate, manual workflow. See [Contributing](CONTRIBUTING.md) and [Development notes](docs/DEVELOPMENT.md).
 
 ## Documentation
 
 - [Build instructions](docs/BUILDING.md)
-- [Roadmap](docs/ROADMAP.md)
+- [Release process](docs/RELEASE.md)
+- [MDX23C / MDXC support](docs/MDX23C.md)
 - [Model catalog and compatibility](docs/MODELS.md)
 - [Development notes and known limits](docs/DEVELOPMENT.md)
 - [Third-party notices](docs/THIRD_PARTY_NOTICES.md)

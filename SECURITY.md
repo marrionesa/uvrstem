@@ -7,14 +7,14 @@ Please do not publish exploitable details in a public issue. Contact the maintai
 ## Application behavior and data
 
 - Audio processing runs locally. The app does not upload selected audio or generated stems and does not include telemetry or automatic updates.
-- The model manager makes network requests to download its curated model catalog. These downloads are stored locally; model publisher terms and source availability apply.
+- The model manager makes HTTPS requests to the configured catalog/model sources and stores downloaded model files locally. The app checks expected file sizes and records local SHA-256 digests; a locally computed digest is not a publisher signature or malware scan. Model publisher terms and source availability apply.
 - The footer can open the project repository in the operating system's default browser.
 - The app invokes ONNX Runtime on model files. Only use model files from sources you trust. Imported files are hashed for catalog metadata; a hash is an integrity identifier, not proof that a model is safe.
 - File selection is handled by native dialogs. Model files and audio are not included in the repository by default.
 
 ## Supported configurations
 
-The documented desktop targets are Linux and Windows. Linux is the currently exercised development environment; Windows build instructions are available but the Windows path has not been validated in this workspace. See [Build instructions](docs/BUILDING.md) and [Development notes](docs/DEVELOPMENT.md).
+The release workflow currently builds Linux and Windows bundles. Linux is the exercised development environment; Windows build instructions are available, but Windows bundles and runtime behavior have not been validated in this workspace. See [Build instructions](docs/BUILDING.md) and [Development notes](docs/DEVELOPMENT.md).
 
 ## Dependencies
 
