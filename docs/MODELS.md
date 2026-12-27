@@ -11,7 +11,7 @@ The model manager downloads 11 curated MDX-Net ONNX files:
 
 Downloads need internet access to the configured HTTPS host. The model manager displays download progress and stores model files in the Tauri application data directory. It records a SHA-256 digest, but does not compare the downloaded file with a pinned publisher checksum. A recorded hash identifies bytes; it does not prove a model is safe or compatible.
 
-The catalog records the upstream release, intended use, expected asset size, license information and usage notes for each model. Expected sizes come from the upstream GitHub release asset metadata and are checked against both the response length (when provided) and the completed download:
+The catalog records the upstream release, intended use, expected asset size, license information and usage notes for each model. Expected sizes come from the upstream GitHub release asset metadata and are checked against both the response length (when provided) and the completed download. The catalog also includes supported MDX23C/MDXC and Demucs entries; these are not part of the 11-file curated MDX-Net list above:
 
 | Model | Intended use | Expected size |
 |---|---|---:|
@@ -37,11 +37,13 @@ The model manager distinguishes these checks rather than treating `ready` as a q
 
 | File/family | Current support |
 |---|---|
-| Curated MDX-Net ONNX | Intended for the MDX pipeline when model graph and parameter metadata match. Validate each model individually. |
+| Curated MDX-Net ONNX | Runs through the MDX pipeline when graph and registered model parameters match. Runtime testing is tracked per model below. |
 | Other MDX-Net ONNX | Import is available; it runs only if a matching parameter entry exists in `src-tauri/src/model_params.rs`. |
-| `.pth`, MDX23C/MDXC, VR, Demucs | Can be cataloged in some cases, but conversion/inference is not implemented. |
+| MDX23C/MDXC ONNX | Supported when it matches the packed network tensor contract documented in [MDX23C / MDXC support](MDX23C.md). A checkpoint must be converted to ONNX separately. |
+| Demucs ONNX | Supported for the implemented four-stem waveform contract. Checkpoint conversion and arbitrary Demucs architectures are not supported by the app. |
+| VR checkpoints / ONNX | Catalog metadata may identify these files, but VR inference is not implemented. |
 
-Catalog status `ready` means the app permits selection; it does not certify graph compatibility or separation quality. Unknown parameter entries fail with an explicit error.
+Catalog status `ready` means the app permits selection; it does not certify graph compatibility or separation quality. Use the model validation action where available. Unknown parameter entries, unsupported tensor contracts, and unsupported architectures fail with an explicit error.
 
 ## Inference providers and troubleshooting
 

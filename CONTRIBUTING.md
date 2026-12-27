@@ -12,8 +12,9 @@
 - `crates/uvr-stem-core`, `uvr-stem-audio`, `uvr-stem-dsp`, `uvr-stem-formats`, `uvr-stem-models`, `uvr-stem-inference`, and `uvr-stem-pipeline` contain native application logic.
 - `src-tauri/` owns desktop integration, commands, model parameter lookup, and application state.
 - `frontend/` contains the user interface.
+- `website-uvrstem/` contains the download landing page. Its online preview embeds the shared `frontend/` build rather than copying the app UI.
 
-Engine crates should not depend on Tauri. Add dependencies to the workspace manifest when they are shared across crates, and keep `Cargo.lock` and `frontend/package-lock.json` in sync with dependency changes.
+Engine crates should not depend on Tauri. Add dependencies to the workspace manifest when they are shared across crates, and keep the relevant `Cargo.lock`, `frontend/package-lock.json`, and `website-uvrstem/package-lock.json` in sync with dependency changes.
 
 ## Verify changes
 
@@ -24,6 +25,7 @@ cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace
 npm run build --prefix frontend
+npm run build --prefix website-uvrstem
 git diff --check
 ```
 
@@ -43,4 +45,4 @@ Configure the repository secret `CARGO_REGISTRY_TOKEN` with a crates.io API toke
 
 ## Releases and repository operations
 
-GitHub Actions runs CI for pushes and pull requests. Public desktop releases currently target Linux and Windows; macOS builds are planned for a later release. To build Linux and Windows bundles, run **CI and desktop releases** manually from a matching `v*` tag; when running from a branch, enter the existing version tag in the `release_tag` field. The workflow creates or updates a public GitHub release. Keep the tag, `src-tauri/tauri.conf.json`, root workspace version, and frontend package version aligned. Review [Third-party notices](docs/THIRD_PARTY_NOTICES.md) and model publisher terms before publishing a release.
+GitHub Actions runs CI for pushes and pull requests. Public desktop release bundles currently target Linux and Windows; macOS is not included. A matching `v*` tag push runs the release workflow and creates a draft GitHub Release after checks pass. Keep the tag, `src-tauri/tauri.conf.json`, root workspace version, and frontend package version aligned. See the [release process](docs/RELEASE.md), review [Third-party notices](docs/THIRD_PARTY_NOTICES.md), and check model publisher terms before publishing a release.

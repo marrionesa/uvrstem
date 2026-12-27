@@ -5,6 +5,8 @@ const DOCUMENTS = [
   { href: "https://github.com/marrionesa/uvrstem/blob/dev/docs/BUILDING.md", title: "Build instructions", description: "Prerequisites and steps to build UVR Stem from source." },
   { href: "https://github.com/marrionesa/uvrstem/blob/dev/docs/DEVELOPMENT.md", title: "Development notes", description: "Architecture, implemented capabilities, and known limits." },
   { href: "https://github.com/marrionesa/uvrstem/blob/dev/docs/MODELS.md", title: "Models and compatibility", description: "Model catalog, runtime requirements, and compatibility notes." },
+  { href: "https://github.com/marrionesa/uvrstem/blob/dev/docs/MDX23C.md", title: "MDX23C / MDXC support", description: "Supported ONNX tensor contract and checkpoint export guidance." },
+  { href: "https://github.com/marrionesa/uvrstem/blob/dev/docs/RELEASE.md", title: "Release process", description: "Version alignment, CI checks, tags, and desktop release validation." },
   { href: "https://github.com/marrionesa/uvrstem/blob/dev/SECURITY.md", title: "Security policy", description: "Privacy behavior and vulnerability reporting guidance." },
 ];
 

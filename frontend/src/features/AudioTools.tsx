@@ -4,9 +4,8 @@ import { pickDirectory } from "../services/tauri";
 import { useI18n } from "../i18n";
 
 /**
- * Audio Tools — batch operations currently limited to what the native engine
- * implements: WAV/FLAC/MP3 export of input files (no inference).
- * Pitch shift / time stretch / alignment are planned (see docs/DEVELOPMENT.md).
+ * Audio Tools currently describes the implemented native processing surface.
+ * Dedicated controls for effects and batch conversion are not exposed here yet.
  */
 export default function AudioTools() {
   const [outDir, setOutDir] = useState("");
@@ -28,15 +27,16 @@ export default function AudioTools() {
       </header>
 
       <div className="card">
-        <div className="label">{t("availableNow")}</div>
+        <div className="label">{t("engineAvailable")}</div>
         <ul className="text-sm text-slate-300 space-y-1 list-disc list-inside">
           <li>{t("exportPipeline")}</li>
           <li>{t("resampling")}</li>
           <li>{t("downmix")}</li>
         </ul>
-        <div className="label mt-4">{t("planned")}</div>
+        <div className="label mt-4">{t("uiPlanned")}</div>
         <ul className="text-sm text-slate-500 space-y-1 list-disc list-inside">
           <li>{t("batchConvert")}</li>
+          <li>{t("audioEffects")}</li>
           <li>{t("pitchShift")}</li>
           <li>{t("timeStretch")}</li>
         </ul>
