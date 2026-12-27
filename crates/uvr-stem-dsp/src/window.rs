@@ -37,6 +37,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn symmetric_hann_boundary_sizes() {
+        assert!(symmetric_hann_window(0).is_empty());
+        assert_eq!(symmetric_hann_window(1), [1.0]);
+    }
+
+    #[test]
+    fn sqrt_hann_boundary_sizes() {
+        assert!(sqrt_hann_window(0).is_empty());
+        assert_eq!(sqrt_hann_window(1), [0.0]);
+    }
+
+    #[test]
+    fn sqrt_hann_matches_periodic_hann() {
+        for n in [7, 8] {
+            let window = sqrt_hann_window(n);
+            assert_eq!(window.len(), n);
+            for (sample, periodic) in window.iter().zip(hann_window(n)) {
+                assert!(sample.is_finite());
+                assert!((sample - periodic.sqrt()).abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
     fn hann_energy_nonzero() {
         let w = hann_window(2048);
         let energy: f32 = w.iter().map(|x| x * x).sum();

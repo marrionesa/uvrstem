@@ -3,5 +3,9 @@
 pub mod backend;
 pub mod session;
 
-pub use backend::{detect_providers, DeviceKind, ProviderInfo};
+pub use backend::{
+    detect_providers, Architecture, BackendCapabilities, BackendOutput, BackendRegistry,
+    BackendSession, DemucsBackend, DeviceKind, InferenceBackend, MdxBackend, MdxCBackend,
+    ProviderInfo, ProviderPolicy, ProviderSelectionStatus, ProviderStatus,
+};
 pub use session::{InferenceSession, SessionManager};

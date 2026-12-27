@@ -33,12 +33,39 @@ pub struct ModelEntry {
     pub arch: ModelArch,
     pub file: PathBuf,
     pub sha256: Option<String>,
+    /// Publisher checksum, distinct from the locally computed checksum.
+    #[serde(default)]
+    pub trusted_sha256: Option<String>,
     pub size_bytes: u64,
     pub primary_stem: String,
     pub compatible_cpu: bool,
     pub compatible_gpu: bool,
     pub status: ModelStatus,
+    #[serde(default)]
+    pub integrity: crate::manifest::IntegrityStatus,
+    #[serde(default)]
+    pub catalog_version: Option<u32>,
+    #[serde(default)]
+    pub validation: ModelValidation,
+    #[serde(default)]
+    pub validation_message: Option<String>,
+    #[serde(default)]
+    pub stem_capabilities: Vec<String>,
     pub notes: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelValidation {
+    NotValidated,
+    Compatible,
+    Incompatible,
+}
+
+impl Default for ModelValidation {
+    fn default() -> Self {
+        Self::NotValidated
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,13 +120,27 @@ impl ModelCatalog {
             arch,
             file: path.to_path_buf(),
             sha256: Some(id),
+            trusted_sha256: None,
             size_bytes: meta.len(),
             primary_stem: "Vocals".into(),
             compatible_cpu: true,
             compatible_gpu: arch != ModelArch::Vr,
             status: match arch {
-                ModelArch::Mdx => ModelStatus::Ready,
+                ModelArch::Mdx | ModelArch::MdxC | ModelArch::Demucs => ModelStatus::Ready,
                 _ => ModelStatus::NeedsConversion,
+            },
+            integrity: crate::manifest::IntegrityStatus::Unverified,
+            catalog_version: None,
+            validation: ModelValidation::NotValidated,
+            validation_message: None,
+            stem_capabilities: match arch {
+                ModelArch::Demucs => vec![
+                    "Vocals".into(),
+                    "Drums".into(),
+                    "Bass".into(),
+                    "Other".into(),
+                ],
+                _ => vec!["Vocals".into(), "Instrumental".into()],
             },
             notes: String::new(),
         };
@@ -116,6 +157,10 @@ impl ModelCatalog {
     pub fn find(&self, id: &str) -> Option<&ModelEntry> {
         self.models.iter().find(|m| m.id == id)
     }
+
+    pub fn find_mut(&mut self, id: &str) -> Option<&mut ModelEntry> {
+        self.models.iter_mut().find(|m| m.id == id)
+    }
 }
 
 impl ModelArch {
@@ -127,7 +172,20 @@ impl ModelArch {
             .map(|e| e.to_ascii_lowercase())
             .unwrap_or_default();
         match ext.as_str() {
-            "onnx" => Ok(ModelArch::Mdx),
+            "onnx" => {
+                let name = path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                if name.contains("htdemucs") || name.contains("demucs") {
+                    Ok(ModelArch::Demucs)
+                } else if name.contains("mdx23c") || name.contains("mdxc") {
+                    Ok(ModelArch::MdxC)
+                } else {
+                    Ok(ModelArch::Mdx)
+                }
+            }
             "pth" => Ok(ModelArch::Vr),
             "chpt" | "ckpt" => Ok(ModelArch::Demucs),
             _ => Err(Error::Model(format!(

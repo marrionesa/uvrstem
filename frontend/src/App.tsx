@@ -6,6 +6,7 @@ import ProcessingQueue from "./features/ProcessingQueue";
 import AudioTools from "./features/AudioTools";
 import HardwareMonitor from "./features/HardwareMonitor";
 import Settings from "./features/Settings";
+import About from "./features/About";
 import { useI18n } from "./i18n";
 
 const SECTIONS: Record<string, () => JSX.Element> = {
@@ -16,6 +17,7 @@ const SECTIONS: Record<string, () => JSX.Element> = {
   tools: AudioTools,
   hardware: HardwareMonitor,
   settings: Settings,
+  about: About,
 };
 
 export default function App() {
@@ -36,8 +38,8 @@ export default function App() {
   const isMainScreen = section === "overview" || section === "separation";
 
   return (
-    <div className={`h-full overflow-x-hidden ${isMainScreen ? "overflow-hidden" : "overflow-y-auto"}`}>
-      <main className={isMainScreen ? "h-full min-w-0 p-3 md:p-4" : "min-h-full min-w-0 p-4 md:p-6"}>
+    <div className="h-full overflow-x-hidden overflow-y-auto">
+      <main className={isMainScreen ? "min-h-full min-w-0 p-3 md:p-4" : "min-h-full min-w-0 p-4 md:p-6"}>
         {section !== "overview" && section !== "separation" && (
           <div className="mx-auto mb-4 flex max-w-5xl items-center gap-3 border-b border-surface-700 pb-3">
             <button

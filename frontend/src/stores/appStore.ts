@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, JobEvent, ModelEntry, ProviderInfo } from "../services/tauri";
+import { api, JobEvent, ModelEntry, ProviderInfo, SubmitJobArgs } from "../services/tauri";
 
 export interface QueueItem {
   jobId: number;
@@ -8,11 +8,25 @@ export interface QueueItem {
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   error?: string;
   outputs: { stem: string; path: string }[];
+  provider?: {
+    requested: string;
+    active: string;
+    fallbackUsed: boolean;
+    detail: string;
+  };
 }
 
 export type AppLanguage = "es" | "en";
 
-const storedLanguage = localStorage.getItem("uvr-stem-language");
+function readStoredLanguage(): string | null {
+  try {
+    return window.localStorage.getItem("uvr-stem-language");
+  } catch {
+    return null;
+  }
+}
+
+const storedLanguage = readStoredLanguage();
 const initialLanguage: AppLanguage = storedLanguage === "en" ? "en" : "es";
 
 interface AppState {
@@ -26,7 +40,8 @@ interface AppState {
     | "queue"
     | "tools"
     | "hardware"
-    | "settings";
+    | "settings"
+    | "about";
   setSection: (s: AppState["section"]) => void;
 
   // Backend status
@@ -41,8 +56,12 @@ interface AppState {
 
   // Jobs
   jobs: Record<number, QueueItem>;
+  jobRequests: Record<number, SubmitJobArgs>;
+  submitJob: (request: SubmitJobArgs) => Promise<number>;
+  retryJob: (jobId: number) => Promise<void>;
   startEventStream: () => Promise<void>;
   eventsBound: boolean;
+  cancelJob: (jobId: number) => Promise<void>;
 
   // History of completed outputs
   history: { jobId: number; stem: string; path: string; at: string }[];
@@ -51,7 +70,7 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   language: initialLanguage,
   setLanguage: (language) => {
-    localStorage.setItem("uvr-stem-language", language);
+    try { window.localStorage.setItem("uvr-stem-language", language); } catch { /* Storage may be unavailable in restricted webviews. */ }
     set({ language });
   },
   section: "overview",
@@ -86,8 +105,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   jobs: {},
+  jobRequests: {},
   eventsBound: false,
   history: [],
+  submitJob: async (request) => {
+    const jobId = await api.submitJob(request);
+    set((state) => ({
+      jobRequests: { ...state.jobRequests, [jobId]: request },
+    }));
+    return jobId;
+  },
+  retryJob: async (jobId) => {
+    const request = get().jobRequests[jobId];
+    if (!request) throw new Error("The original job request is no longer available.");
+    await get().submitJob(request);
+  },
+  cancelJob: async (jobId) => {
+    await api.cancelJob(jobId);
+  },
   startEventStream: async () => {
     if (get().eventsBound) return;
     set({ eventsBound: true });
@@ -127,6 +162,14 @@ export const useAppStore = create<AppState>((set, get) => ({
               ...get().history,
             ],
           });
+          break;
+        case "provider_selected":
+          item.provider = {
+            requested: ev.requested,
+            active: ev.active,
+            fallbackUsed: ev.fallback_used,
+            detail: ev.detail,
+          };
           break;
         case "completed":
           item.status = "completed";

@@ -38,6 +38,14 @@ impl StemKind {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StemSet {
     pub stems: Vec<StemEntry>,
+    #[serde(default)]
+    pub sample_rate: u32,
+    #[serde(default)]
+    pub channels: u16,
+    #[serde(default)]
+    pub frames: u64,
+    #[serde(default)]
+    pub source_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +56,16 @@ pub struct StemEntry {
 }
 
 impl StemSet {
+    pub fn new(sample_rate: u32, channels: u16, frames: u64) -> Self {
+        Self {
+            stems: Vec::new(),
+            sample_rate,
+            channels,
+            frames,
+            source_model: None,
+        }
+    }
+
     pub fn get(&self, kind: &str) -> Option<&StemEntry> {
         self.stems.iter().find(|s| s.kind.name() == kind)
     }
@@ -58,5 +76,53 @@ impl StemSet {
             path,
             is_primary,
         });
+    }
+
+    pub fn validate_alignment(&self) -> Result<(), String> {
+        if self.sample_rate == 0 || self.channels == 0 {
+            return Err("stem set has invalid sample-rate or channel metadata".into());
+        }
+        if self.stems.is_empty() {
+            return Err("stem set contains no stems".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stem_set_preserves_shared_alignment_metadata() {
+        let mut set = StemSet::new(44_100, 2, 1_024);
+        set.source_model = Some("model-id".into());
+        set.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        set.push(
+            StemKind::new(StemKind::INSTRUMENTAL),
+            "instrumental.wav".into(),
+            false,
+        );
+        assert!(set.validate_alignment().is_ok());
+        assert_eq!(set.frames, 1_024);
+        assert_eq!(set.get(StemKind::VOCALS).unwrap().is_primary, true);
+    }
+
+    #[test]
+    fn validate_alignment_rejects_invalid_metadata_and_empty_stems() {
+        let mut zero_rate = StemSet::new(0, 2, 1_024);
+        zero_rate.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(zero_rate.validate_alignment().is_err());
+
+        let mut zero_channels = StemSet::new(44_100, 0, 1_024);
+        zero_channels.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(zero_channels.validate_alignment().is_err());
+
+        let empty_stems = StemSet::new(44_100, 2, 1_024);
+        assert!(empty_stems.validate_alignment().is_err());
+
+        let mut valid = StemSet::new(44_100, 2, 1_024);
+        valid.push(StemKind::new(StemKind::VOCALS), "vocals.wav".into(), true);
+        assert!(valid.validate_alignment().is_ok());
     }
 }
