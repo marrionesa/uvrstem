@@ -57,6 +57,36 @@ mod tests {
     }
 
     #[test]
+    fn template_rejects_blank_and_dot_only_results() {
+        for template in ["", " \t ", ".", "..", " ... ", "{preview}"] {
+            assert!(expand_filename_template(template, "song", false).is_err());
+        }
+    }
+
+    #[test]
+    fn template_strips_only_outer_dots_after_expansion() {
+        assert_eq!(
+            expand_filename_template(" ..{name}.mix... ", "song", false).unwrap(),
+            "song.mix"
+        );
+    }
+
+    #[test]
+    fn template_rejects_both_path_separators() {
+        for name in ["a/b", "a\\b"] {
+            assert!(expand_filename_template("{name}", name, false).is_err());
+        }
+    }
+
+    #[test]
+    fn template_preserves_unknown_placeholders() {
+        assert_eq!(
+            expand_filename_template("{name}_{unknown}", "song", false).unwrap(),
+            "song_{unknown}"
+        );
+    }
+
+    #[test]
     fn template_expansion_is_safe_and_supports_preview_suffix() {
         assert_eq!(
             expand_filename_template("{name}{preview}", "song", true).unwrap(),
